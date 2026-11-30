@@ -68,7 +68,7 @@ type settingsView struct {
 	// sideList scrolls the pages' list.
 	sideList widget.List
 
-	closeBtn, logout widget.Clickable
+	closeBtn, logout, switchAcct widget.Clickable
 
 	// Voice & Video.
 	inputBtn, outputBtn widget.Clickable
@@ -278,6 +278,9 @@ func (c *chatView) updateSettings(gtx layout.Context) {
 	if s.closeBtn.Clicked(gtx) {
 		c.closeSettings()
 		return
+	}
+	if s.switchAcct.Clicked(gtx) {
+		c.openSwitchAccount()
 	}
 	if s.logout.Clicked(gtx) {
 		c.closeSettings()
@@ -521,6 +524,7 @@ func (c *chatView) layoutSettingsSidebar(gtx layout.Context) layout.Dimensions {
 	children = append(children,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return settingsDivider(gtx, 8) }),
 		row(&s.logout, "Log Out", colorRed, false, iconLogout),
+		row(&s.switchAcct, "Switch Account", colorMuted, false, nil),
 		// The versions, small, as Discord lists its build under Log Out.
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			lines := []string{

@@ -143,6 +143,9 @@ type chatView struct {
 	// stream whose card shows while its streamer is hovered.
 	previews map[string]*streamPreview
 	live     liveHover
+	// previewPx is how wide stream previews are shown, to load them ahead
+	// at that size.
+	previewPx int
 	// viewers are who watch each stream, by its key, as Discord said.
 	viewers map[string][]discord.UserID
 	// clips is the window that makes clips of the voice channel.
@@ -350,6 +353,8 @@ type chatView struct {
 	// firstBtn goes to the first message of the channel; loadingNewer is
 	// set while the messages after those shown load, past a jump.
 	firstBtn     widget.Clickable
+	// pins is the list of the open channel's pinned messages.
+	pins pinsView
 	loadingNewer bool
 	memberRows   []memberRow
 	memberList   widget.List
@@ -1722,8 +1727,10 @@ func (c *chatView) layoutOverlays(gtx layout.Context) {
 	}
 	c.layoutSearchMenu(gtx)
 	c.layoutInbox(gtx)
+	c.layoutPins(gtx)
 	c.layoutClips(gtx)
 	c.layoutLiveHover(gtx)
+	c.preloadPicker(gtx)
 	// What the popped-out call opened shows in its window.
 	if !c.u.popped() || !c.u.popout.overlay {
 		if c.u.voice.picker.open {
@@ -2140,9 +2147,12 @@ func (c *chatView) layoutVoiceMember(gtx layout.Context, r channelRow, hovered b
 	th := c.u.th
 	// Hovering someone who streams shows their stream, as Discord.
 	c.hoverLive(r, hovered)
-	bg := colorSidebar
+	ring := colorSidebar
+	// See-through, darkened: the background picture shows behind the row,
+	// as the user wanted, not a solid box over it.
+	bg := withAlpha(rgb(0x000000), 0xa8)
 	if hovered {
-		bg = colorHover
+		bg, ring = withAlpha(colorHover, 0xd8), colorHover
 	}
 	return rounded(gtx, bg, 4, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -2154,7 +2164,7 @@ func (c *chatView) layoutVoiceMember(gtx layout.Context, r channelRow, hovered b
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					dims := c.u.picture(gtx, r.avatar, 22, colorFor(uint64(r.user)), r.label, -1)
-					c.voiceRing(gtx, r.user, dims.Size.X, bg)
+					c.voiceRing(gtx, r.user, dims.Size.X, ring)
 					return dims
 				}),
 				layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),

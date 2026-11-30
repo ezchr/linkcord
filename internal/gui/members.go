@@ -367,6 +367,14 @@ func (c *chatView) layoutMemberName(gtx layout.Context, m *discord.Member, guild
 		})
 	}
 	gap := gtx.Dp(6)
+	// The name keeps at least half the room, or all it needs if less: in a
+	// narrow place, as the user's own panel, the marks after it took it all,
+	// and the name was gone. Marks that do not fit then are left out.
+	nm := op.Record(gtx.Ops)
+	fgtx := gtx
+	fgtx.Constraints.Min = image.Point{}
+	keep := min(styledName(fgtx, oneLine(name), m.User, look).Size.X, gtx.Constraints.Max.X/2)
+	nm.Stop()
 	// What follows the name is measured first, so that the name gets the rest.
 	var calls []op.CallOp
 	var sizes []image.Point
@@ -376,7 +384,11 @@ func (c *chatView) layoutMemberName(gtx layout.Context, m *discord.Member, guild
 		agtx := gtx
 		agtx.Constraints.Min = image.Point{}
 		dims := w(agtx)
-		calls = append(calls, macro.Stop())
+		call := macro.Stop()
+		if used+gap+dims.Size.X > gtx.Constraints.Max.X-keep {
+			continue
+		}
+		calls = append(calls, call)
 		sizes = append(sizes, dims.Size)
 		used += gap + dims.Size.X
 	}

@@ -42,7 +42,9 @@ func TestProcessRevokeProposalsLocked_WireFormat(t *testing.T) {
 		{"empty refs batch", buildRevokeBatch(nil), ""},
 		{"one valid ref 32 bytes", buildRevokeBatch(make([]byte, 32)), "revoke proposals:"},
 		{"two valid refs 64 bytes", buildRevokeBatch(make([]byte, 64)), "revoke proposals:"},
-		{"bad body len not multiple of 32", buildRevokeBatch(make([]byte, 33)), "not multiple of 32"},
+		{"bad body len not multiple of 32", buildRevokeBatch(make([]byte, 31)), "not multiple of 32"},
+		{"one length-prefixed ref, as Discord sends", buildRevokeBatch(append([]byte{0x20}, make([]byte, 32)...)), "revoke proposals:"},
+		{"two length-prefixed refs", buildRevokeBatch(append(append([]byte{0x20}, make([]byte, 32)...), append([]byte{0x20}, make([]byte, 32)...)...)), "revoke proposals:"},
 		{"truncated vector", []byte{0x01, 0x20}, "truncated"},
 		{"too many refs exceeds maxRevokeRefs", buildRevokeBatch(make([]byte, maxRevokeRefs*32+32)), "too many"},
 	}

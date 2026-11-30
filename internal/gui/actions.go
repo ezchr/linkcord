@@ -48,6 +48,8 @@ const (
 	actTranslate
 	// actThread starts a thread from the message.
 	actThread
+	// actPin pins the message, or unpins it.
+	actPin
 )
 
 type actionKey struct {
@@ -338,6 +340,9 @@ func (c *chatView) layoutToolbar(gtx layout.Context, m discord.Message, row layo
 	if m.Content != "" {
 		kinds = append(kinds, actTranslate, actCopy)
 	}
+	if !gone && isRegular(m) && c.canPin() {
+		kinds = append(kinds, actPin)
+	}
 	if c.canDelete(m) || gone {
 		kinds = append(kinds, actDelete)
 	}
@@ -405,6 +410,8 @@ func actionIcon(k actionKind) (*widget.Icon, colorT) {
 		return iconTranslate, colorHeader
 	case actThread:
 		return iconMenuThreads, colorHeader
+	case actPin:
+		return iconPin, colorHeader
 	default:
 		return iconDelete, colorRed
 	}
@@ -431,6 +438,8 @@ func (c *chatView) runAction(gtx layout.Context, m discord.Message, k actionKind
 		c.u.post(func() { c.askDelete(m, shift) })
 	case actTranslate:
 		c.u.post(func() { c.translate(m) })
+	case actPin:
+		c.u.post(func() { c.togglePin(m) })
 	case actThread:
 		c.u.post(func() {
 			if ch := c.selChannel; ch != nil {

@@ -1,9 +1,12 @@
 package gui
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -18,10 +21,13 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
+	"github.com/ayn2op/arikawa/v3/utils/httputil"
 	"github.com/ezchr/linkcord/internal/dcsound"
 	"github.com/ezchr/linkcord/internal/golive"
 	"golang.org/x/exp/shiny/materialdesign/icons"
+	xdraw "golang.org/x/image/draw"
 )
 
 var (
@@ -70,6 +76,40 @@ func (c *chatView) hasNitro() bool {
 	return c.demo || c.me.Nitro == discord.NitroFull || c.me.Nitro == discord.NitroClassic
 }
 
+// streamLimits is the highest height and frame rate the user may stream
+// at, 0 for no limit: with Nitro all; else 720p at 30, or what the server's
+// boosts give everyone in it, as on Discord: level 1 720p at 60, level 2 and
+// up 1080p at 60. The source's own size needs Nitro.
+func (c *chatView) streamLimits() (maxH, maxFPS int) {
+	if c.hasNitro() {
+		return 0, 0
+	}
+	maxH, maxFPS = 720, 30
+	if ch, err := c.st.Cabinet.Channel(c.u.voiceChannel()); err == nil && ch.GuildID.IsValid() {
+		if g, err := c.st.Cabinet.Guild(ch.GuildID); err == nil {
+			switch {
+			case g.NitroBoost >= discord.NitroLevel2:
+				maxH, maxFPS = 1080, 60
+			case g.NitroBoost == discord.NitroLevel1:
+				maxFPS = 60
+			}
+		}
+	}
+	return maxH, maxFPS
+}
+
+// heightAllowed and fpsAllowed tell whether the user may stream at height h
+// (0 the source's) and at fps.
+func (c *chatView) heightAllowed(h int) bool {
+	maxH, _ := c.streamLimits()
+	return maxH == 0 || h != 0 && h <= maxH
+}
+
+func (c *chatView) fpsAllowed(fps int) bool {
+	_, maxFPS := c.streamLimits()
+	return maxFPS == 0 || fps <= maxFPS
+}
+
 // openStreamPicker opens the window to choose what to share, loading the
 // screens and windows with their pictures.
 func (c *chatView) openStreamPicker() {
@@ -90,12 +130,11 @@ func (c *chatView) openStreamPicker() {
 	if settings.StreamHeight != 0 || settings.StreamFPS != 0 {
 		sp.height, sp.fps = settings.StreamHeight, settings.StreamFPS
 	}
-	if !c.hasNitro() {
-		sp.height = min(sp.height, 720)
-		if sp.height == 0 {
-			sp.height = 720
+	if maxH, maxFPS := c.streamLimits(); maxH != 0 {
+		if !c.heightAllowed(sp.height) {
+			sp.height = maxH
 		}
-		sp.fps = min(sp.fps, 30)
+		sp.fps = min(sp.fps, maxFPS)
 	}
 	sp.list.Axis = layout.Vertical
 	sp.heights = make([]widget.Clickable, len(streamHeights))
@@ -163,14 +202,13 @@ func (c *chatView) updateStreamPicker(gtx layout.Context) {
 			c.u.saveVoiceSettings()
 		}
 	}
-	nitro := c.hasNitro()
 	for i := range sp.heights {
-		if sp.heights[i].Clicked(gtx) && (nitro || streamHeights[i] != 0 && streamHeights[i] <= 720) {
+		if sp.heights[i].Clicked(gtx) && c.heightAllowed(streamHeights[i]) {
 			sp.height = streamHeights[i]
 		}
 	}
 	for i := range sp.fpss {
-		if sp.fpss[i].Clicked(gtx) && (nitro || streamFPS[i] <= 30) {
+		if sp.fpss[i].Clicked(gtx) && c.fpsAllowed(streamFPS[i]) {
 			sp.fps = streamFPS[i]
 		}
 	}
@@ -365,7 +403,6 @@ func (c *chatView) layoutSourceCard(gtx layout.Context, i int) layout.Dimensions
 func (c *chatView) layoutStreamQuality(gtx layout.Context) layout.Dimensions {
 	th := c.u.th
 	sp := &c.u.voice.picker
-	nitro := c.hasNitro()
 	row := func(title string, chips []layout.FlexChild) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -384,7 +421,7 @@ func (c *chatView) layoutStreamQuality(gtx layout.Context) layout.Dimensions {
 		if h == 0 {
 			txt = "Source"
 		}
-		ok := nitro || h != 0 && h <= 720
+		ok := c.heightAllowed(h)
 		if !ok {
 			txt += " · Nitro"
 		}
@@ -396,7 +433,7 @@ func (c *chatView) layoutStreamQuality(gtx layout.Context) layout.Dimensions {
 	}
 	for i, f := range streamFPS {
 		txt := fmt.Sprintf("%d FPS", f)
-		ok := nitro || f <= 30
+		ok := c.fpsAllowed(f)
 		if !ok {
 			txt += " · Nitro"
 		}
@@ -533,6 +570,9 @@ func (c *chatView) startStream(src golive.Source, q golive.Quality) {
 			}
 			s = started
 			v.stream = started
+			if !params.LinkcordOnly {
+				go c.uploadStreamPreviews(started, golive.StreamKey(params.GuildID, params.ChannelID, params.UserID))
+			}
 			u.playSound(dcsound.StreamStarted)
 			u.voiceInfo("You are live")
 		})
@@ -826,4 +866,46 @@ func mainScreen(sources []golive.Source) int {
 		}
 	}
 	return max(first, 0)
+}
+
+// uploadStreamPreviews gives Discord the picture of the user's stream that
+// others see before they watch, as Discord's client does: soon after it
+// starts, then every five minutes, a minute after one that failed. JPEG, at
+// most 512 by 288. Without it, Discord had none ("Unknown Stream").
+func (c *chatView) uploadStreamPreviews(s *golive.Stream, key string) {
+	wait := 3 * time.Second
+	for {
+		select {
+		case <-time.After(wait):
+		case <-s.Done():
+			return
+		}
+		// The preview is made only while it is asked for.
+		s.SetPreviewWidth(512)
+		time.Sleep(500 * time.Millisecond)
+		img := s.Preview()
+		if img == nil {
+			wait = 5 * time.Second
+			continue
+		}
+		wait = 5 * time.Minute
+		if err := c.postStreamPreview(key, img); err != nil {
+			slog.Info("could not upload the stream preview", "err", err)
+			wait = time.Minute
+		}
+	}
+}
+
+func (c *chatView) postStreamPreview(key string, img *image.RGBA) error {
+	b := img.Bounds()
+	scale := min(512/float64(b.Dx()), 288/float64(b.Dy()), 1)
+	w, h := max(int(float64(b.Dx())*scale), 1), max(int(float64(b.Dy())*scale), 1)
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 80}); err != nil {
+		return err
+	}
+	body := map[string]string{"thumbnail": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())}
+	return c.st.Client.FastRequest("POST", api.Endpoint+"streams/"+key+"/preview", httputil.WithJSONBody(body))
 }

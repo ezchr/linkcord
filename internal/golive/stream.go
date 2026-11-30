@@ -57,6 +57,9 @@ type Stream struct {
 
 	cancel  context.CancelFunc
 	done    chan struct{}
+	// keyframeInterval is how often the server wants keyframes, 0 if it
+	// did not say.
+	keyframeInterval atomic.Int64
 	stopped atomic.Bool
 	preview atomic.Pointer[image.RGBA]
 	// previewW is how wide the preview is shown, in pixels, for it to be
@@ -208,6 +211,7 @@ func Start(ctx context.Context, p Params) (*Stream, error) {
 	s.log.Info("stream capturing", "with", capt.method())
 	ok = true
 	go s.watch()
+	go s.keyframesOnTime()
 	go s.loop(capt)
 	if p.Sound {
 		s.SetSound(true)
@@ -288,6 +292,7 @@ func (s *Stream) connect(wait, loopCtx context.Context, se *StreamServerUpdateEv
 		return nil, nil, nil, nil, fmt.Errorf("golive: the stream server did not give a key: %w", err)
 	}
 	d := desc.(*sessionDescriptionEvent)
+	s.setKeyframeInterval(d.KeyframeInterval)
 	s.log.Info("stream server ready", "mode", d.Mode, "audio_codec", d.AudioCodec, "video_codec", d.VideoCodec,
 		"dave", d.DAVEProtocolVersion, "ssrc", r.SSRC, "video_ssrc", r.Streams[0].SSRC, "rtx_ssrc", r.Streams[0].RTXSSRC, "streams", len(r.Streams), "modes", r.Modes)
 	if err = med.useSecret(d.Mode, d.SecretKey); err != nil {
@@ -403,9 +408,48 @@ func (s *Stream) watch() {
 				s.mu.Unlock()
 			case *voicegateway.DAVEExecuteTransitionEvent:
 				s.requestKeyframe()
+			case *sessionUpdateEvent:
+				s.setKeyframeInterval(data.KeyframeInterval)
 			}
 		case <-s.m().keyframe:
 			s.requestKeyframe()
+		case <-s.done:
+			return
+		}
+	}
+}
+
+// setKeyframeInterval keeps the keyframe interval the server asked for, in
+// milliseconds (seconds if under 100): with fixed_keyframe_interval said,
+// as Discord's client says it, the server can count on keyframes that often
+// for viewers to start from, more than on passing on their requests; at
+// keyframeEvery only, viewers of a Linkcord stream waited longer.
+func (s *Stream) setKeyframeInterval(v int) {
+	if v <= 0 {
+		return
+	}
+	d := time.Duration(v) * time.Millisecond
+	if v < 100 {
+		d = time.Duration(v) * time.Second
+	}
+	d = max(d, 500*time.Millisecond)
+	if old := time.Duration(s.keyframeInterval.Swap(int64(d))); old != d {
+		s.log.Info("stream keyframe interval", "asked", v, "every", d)
+	}
+}
+
+// keyframesOnTime asks for a keyframe as often as the server wants them.
+func (s *Stream) keyframesOnTime() {
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	last := time.Now()
+	for {
+		select {
+		case <-t.C:
+			if d := time.Duration(s.keyframeInterval.Load()); d > 0 && time.Since(last) >= d {
+				last = time.Now()
+				s.requestKeyframe()
+			}
 		case <-s.done:
 			return
 		}
@@ -922,9 +966,10 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 	}
 }
 
-// previewEvery is how often the preview is made again: often enough to
-// look moving, as a small part of the work of the stream.
-const previewEvery = 100 * time.Millisecond
+// previewEvery is how often the preview is made again: 30 a second, as
+// smooth as a stream looks; at 10 it looked choppy. It is the size it is
+// shown at, a small part of the work of the stream.
+const previewEvery = time.Second / 30
 
 // Preview is a recent picture of what is shared, or nil.
 func (s *Stream) Preview() *image.RGBA {
@@ -1071,6 +1116,9 @@ func (s *Stream) end(err error) {
 }
 
 // Stop ends the stream.
+// Done is closed once the stream ended.
+func (s *Stream) Done() <-chan struct{} { return s.done }
+
 func (s *Stream) Stop() {
 	if s.stopped.Swap(true) {
 		return

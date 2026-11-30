@@ -509,6 +509,7 @@ func (u *ui) onReady(st *ningen.State, ready *gateway.ReadyEvent) {
 	}
 	u.connectTries = 0
 	u.chat.load(ready)
+	u.rememberAccount(ready.User, u.token)
 	u.screen = screenChat
 }
 
@@ -527,6 +528,9 @@ func (u *ui) tokenRefreshed(st *ningen.State, token string) {
 		}
 	}
 	u.token = token
+	if u.chat != nil {
+		u.rememberAccount(u.chat.me, token)
+	}
 }
 
 // logout closes the session, forgets the token, and shows the login with
@@ -547,6 +551,9 @@ func (u *ui) logout(errMsg string) {
 				slog.Info("Discord was not told of the log out", "err", err)
 			}
 		}()
+	}
+	if u.chat != nil && u.chat.me.ID.IsValid() {
+		forgetAccount(u.chat.me.ID)
 	}
 	if err := auth.DeleteToken(); err != nil {
 		slog.Error("failed to delete token", "err", err)

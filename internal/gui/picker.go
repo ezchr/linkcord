@@ -53,6 +53,10 @@ type stickerPage struct {
 // guildStickers are the stickers of the servers, fetched once a session.
 type guildStickers struct {
 	byGuild  map[discord.GuildID][]discord.StickerItem
+	// preloaded counts the emoji and stickers whose pictures were asked
+	// for ahead of the picker, and preloadDone ends it.
+	preloaded   int
+	preloadDone bool
 	fetching bool
 }
 
@@ -295,6 +299,12 @@ func (c *chatView) emojiBody(gtx layout.Context, p *emojiPicker) (layout.Widget,
 // picture, Twemoji's, or the font's if Twemoji has none.
 func (c *chatView) layoutPickerEmoji(gtx layout.Context, cl *emojiCell, size unit.Dp) layout.Dimensions {
 	if cl.url != "" {
+		// Nothing while it loads, as on Discord: the name in its place
+		// filled the picker with colons.
+		px := gtx.Dp(size)
+		if c.u.images.frame(gtx, cl.url, px) == nil {
+			return layout.Dimensions{Size: image.Pt(px, px)}
+		}
 		return c.u.picture(gtx, cl.url, size, colorPanel, cl.name, 0)
 	}
 	if u := twemojiURL(cl.text, int(size)); isEmoji(cl.text) && !c.u.images.failed(u, gtx.Dp(size)) {
@@ -488,10 +498,20 @@ func (c *chatView) stickerBody(gtx layout.Context, p *emojiPicker) (layout.Widge
 	}
 	for _, r := range rows {
 		for _, s := range r.stickers {
-			if clickOf(sp.clicks, s.ID).Clicked(gtx) && !r.locked && c.selChannel != nil {
+			if clickOf(sp.clicks, s.ID).Clicked(gtx) && (!r.locked || stickerMediaURL(s) != "") && c.selChannel != nil {
 				id, sid := c.selChannel.ID, s.ID
+				// Without Nitro, a sticker of another server goes as its
+				// picture, a link Discord shows as it is (a GIF, or a PNG
+				// that moves if the sticker does), as people do by hand.
+				link := ""
+				if r.locked {
+					link = stickerMediaURL(s) + "?size=160"
+				}
 				go func() {
 					body := map[string]any{"sticker_ids": []string{sid.String()}}
+					if link != "" {
+						body = map[string]any{"content": link}
+					}
 					if err := c.st.Client.FastRequest("POST", api.EndpointChannels+id.String()+"/messages", httputil.WithJSONBody(body)); err != nil {
 						c.u.post(func() { c.sendErr = "Could not send the sticker: " + err.Error() })
 					}
@@ -521,7 +541,8 @@ func (c *chatView) stickerBody(gtx layout.Context, p *emojiPicker) (layout.Widge
 				cells = append(cells, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						sz := image.Pt(cellPx, cellPx)
-						if !r.locked {
+						usable := !r.locked || stickerMediaURL(s) != ""
+						if usable {
 							pointer.CursorPointer.Add(gtx.Ops)
 						}
 						if cl.Hovered() {
@@ -542,7 +563,7 @@ func (c *chatView) stickerBody(gtx layout.Context, p *emojiPicker) (layout.Widge
 							igtx.Constraints = layout.Exact(sz)
 							layout.Center.Layout(igtx, label(th, 11, colorMuted, s.Name).Layout)
 						}
-						if r.locked {
+						if !usable {
 							paint.FillShape(gtx.Ops, withAlpha(colorPanel, 0x90), clip.Rect{Max: sz}.Op())
 						}
 						return layout.Dimensions{Size: sz}
@@ -601,4 +622,44 @@ func (c *chatView) twemoji(gtx layout.Context, u string, size unit.Dp) layout.Di
 		return widget.Image{Src: *img, Fit: widget.Contain}.Layout(gtx)
 	}
 	return layout.Dimensions{Size: gtx.Constraints.Max}
+}
+
+// preloadPicker loads the pictures of every server's emoji and stickers
+// ahead of the picker, a few each frame, as the image loader takes them:
+// opened, the picker shows them at once, not empty cells filling in.
+func (c *chatView) preloadPicker(gtx layout.Context) {
+	sp := &c.stickers
+	if sp.preloadDone || c.demo || len(c.guildOrder) == 0 {
+		return
+	}
+	c.fetchStickers(c.guildOrder)
+	var urls []string
+	emojiPx := gtx.Dp(30)
+	for _, gid := range c.guildOrder {
+		emojis, _ := c.st.Cabinet.Emojis(gid)
+		for _, e := range emojis {
+			urls = append(urls, "e"+"https://cdn.discordapp.com/emojis/"+e.ID.String()+".png?size=48")
+		}
+		for _, s := range sp.byGuild[gid] {
+			if raw := stickerMediaURL(s); raw != "" {
+				urls = append(urls, "s"+raw)
+			}
+		}
+	}
+	in := gtx.Dp(84) - 2*gtx.Dp(6)
+	const perFrame = 16
+	for n := 0; n < perFrame && sp.preloaded < len(urls) && c.u.images.room(); n++ {
+		u := urls[sp.preloaded]
+		if u[0] == 'e' {
+			c.u.images.get(u[1:], emojiPx)
+		} else {
+			c.u.images.get(mediaURL("", u[1:], in, in), in)
+		}
+		sp.preloaded++
+	}
+	if sp.preloaded >= len(urls) && !sp.fetching && len(sp.byGuild) >= len(c.guildOrder) {
+		sp.preloadDone = true
+		return
+	}
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(250 * time.Millisecond)})
 }

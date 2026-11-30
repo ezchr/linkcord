@@ -1178,6 +1178,36 @@ const proposalRefSize = 32
 // (a real revoke never carries hundreds of refs at once).
 const maxRevokeRefs = 256
 
+// splitProposalRefs splits the body of a revoke into its ProposalRefs.
+// Each is an MLS HashReference, opaque<V>: its length, then its 32 bytes, as
+// Discord sends them (a body of one ref is 33 bytes). Bare 32-byte refs back
+// to back are taken too, as this parser once wanted them; refusing Discord's
+// left the revoked proposals pending, and the next commit failed on them
+// ("duplicate signature key in Add proposals").
+func splitProposalRefs(body []byte) ([][]byte, error) {
+	var refs [][]byte
+	for rest := body; len(rest) > 0; {
+		n, h, err := readTLSVectorLength(rest)
+		if err != nil || n != proposalRefSize || h+int(n) > len(rest) {
+			refs = nil
+			break
+		}
+		refs = append(refs, append([]byte(nil), rest[h:h+int(n)]...))
+		rest = rest[h+int(n):]
+	}
+	if refs != nil {
+		return refs, nil
+	}
+	if len(body)%proposalRefSize != 0 {
+		return nil, fmt.Errorf("%w: revoke body %d bytes not multiple of %d",
+			ErrProposalsTruncated, len(body), proposalRefSize)
+	}
+	for i := 0; i < len(body); i += proposalRefSize {
+		refs = append(refs, append([]byte(nil), body[i:i+proposalRefSize]...))
+	}
+	return refs, nil
+}
+
 // processRevokeProposalsLocked handles DAVE opcode 27 with operation_type=1
 // (protocol.md:1020-1048): payload = TLSVector<ProposalRef>, each ref 32 bytes.
 // Delegates to mls.Client.RevokeProposals, which removes the proposals from
@@ -1198,18 +1228,12 @@ func (s *Session) processRevokeProposalsLocked(payload []byte) error {
 
 		return nil
 	}
-	if len(body)%proposalRefSize != 0 {
-		return fmt.Errorf("%w: revoke body %d bytes not multiple of %d",
-			ErrProposalsTruncated, len(body), proposalRefSize)
+	refs, err := splitProposalRefs(body)
+	if err != nil {
+		return err
 	}
-
-	n := len(body) / proposalRefSize
-	if n > maxRevokeRefs {
-		return fmt.Errorf("%w: %d refs exceeds %d", ErrProposalsTooMany, n, maxRevokeRefs)
-	}
-	refs := make([][]byte, 0, n)
-	for i := 0; i < len(body); i += proposalRefSize {
-		refs = append(refs, append([]byte(nil), body[i:i+proposalRefSize]...))
+	if len(refs) > maxRevokeRefs {
+		return fmt.Errorf("%w: %d refs exceeds %d", ErrProposalsTooMany, len(refs), maxRevokeRefs)
 	}
 	s.logger.Debug("processProposalBatchLocked: revoke",
 		"ref_count", len(refs),

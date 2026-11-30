@@ -65,7 +65,21 @@ type sessionDescriptionEvent struct {
 	AudioCodec     string `json:"audio_codec"`
 	VideoCodec     string `json:"video_codec"`
 	MediaSessionID any    `json:"media_session_id"`
+	// KeyframeInterval is how often the server wants a streamer's
+	// keyframes, as it may say here or in a session update (op 14).
+	KeyframeInterval int `json:"keyframe_interval"`
 }
+
+// sessionUpdateEvent is op 14, which changes what op 4 said.
+type sessionUpdateEvent struct {
+	AudioCodec       string `json:"audio_codec"`
+	VideoCodec       string `json:"video_codec"`
+	MediaSessionID   any    `json:"media_session_id"`
+	KeyframeInterval int    `json:"keyframe_interval"`
+}
+
+func (*sessionUpdateEvent) Op() ws.OpCode           { return 14 }
+func (*sessionUpdateEvent) EventType() ws.EventType { return "" }
 
 func (*sessionDescriptionEvent) Op() ws.OpCode           { return 4 }
 func (*sessionDescriptionEvent) EventType() ws.EventType { return "" }
@@ -153,6 +167,7 @@ var unmarshalers = func() ws.OpUnmarshalers {
 	})
 	m.Add(func() ws.Event { return new(readyEvent) })
 	m.Add(func() ws.Event { return new(sessionDescriptionEvent) })
+	m.Add(func() ws.Event { return new(sessionUpdateEvent) })
 	return m
 }()
 

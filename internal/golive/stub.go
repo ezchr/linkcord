@@ -3,11 +3,11 @@
 package golive
 
 import (
-	"sync/atomic"
 	"context"
 	"errors"
 	"image"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/ayn2op/arikawa/v3/discord"
@@ -90,7 +90,7 @@ type VideoParams struct {
 type VideoReceiver struct {
 	// rotation is the quarter turns clockwise the camera's pictures are
 	// shown at, as its video-orientation header extension tells.
-	rotation atomic.Int32
+	rotation   atomic.Int32
 	video, rtx uint32
 	view       uint64
 	viewAt     time.Time
@@ -135,3 +135,6 @@ func (r *VideoReceiver) SetRotation(q int) { r.rotation.Store(int32(q & 3)) }
 
 // Rotation is the quarter turns clockwise the pictures are shown at.
 func (r *VideoReceiver) Rotation() int { return int(r.rotation.Load()) }
+
+// Done is closed once the stream ended; one never starts here.
+func (*Stream) Done() <-chan struct{} { c := make(chan struct{}); close(c); return c }

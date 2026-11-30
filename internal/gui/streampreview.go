@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"log/slog"
 	"image"
 	"time"
 
@@ -38,7 +39,9 @@ func (c *chatView) previewFor(key string) string {
 	}
 	// Asked once, and again each time the user joins a call
 	// (forgetPreviews), as the user wants: not on a timer.
-	if !p.asking && p.asked.IsZero() && !c.demo {
+	// One that failed, as before Discord made the first, is asked for again
+	// after a while.
+	if !p.asking && (p.asked.IsZero() || p.url == "" && time.Since(p.asked) > 20*time.Second) && !c.demo {
 		p.asking, p.asked = true, time.Now()
 		go func() {
 			res, err := c.st.Client.RequestJSON[struct {
@@ -48,6 +51,8 @@ func (c *chatView) previewFor(key string) string {
 				p.asking = false
 				if err == nil {
 					p.url = res.URL
+				} else {
+					slog.Info("no stream preview", "key", key, "err", err)
 				}
 			})
 		}()
@@ -72,6 +77,7 @@ func (c *chatView) layoutPreviewPicture(gtx layout.Context, key string, w int) l
 	r := gtx.Dp(6)
 	st := clip.UniformRRect(image.Rectangle{Max: size}, r).Push(gtx.Ops)
 	paint.FillShape(gtx.Ops, colorServers, clip.Rect{Max: size}.Op())
+	c.previewPx = w
 	if url := c.previewFor(key); url != "" {
 		if img := c.u.images.frame(gtx, url, w); img != nil {
 			igtx := gtx
@@ -99,7 +105,17 @@ type liveHover struct {
 
 // hoverLive shows the preview of r's stream while its row is hovered.
 func (c *chatView) hoverLive(r channelRow, hovered bool) {
-	if !r.live || !hovered {
+	if !r.live {
+		return
+	}
+	if !hovered {
+		// Shown in the list: its preview is loaded now, to be there at
+		// once when hovered.
+		if vs, err := c.st.Cabinet.VoiceState(r.ch.GuildID, r.user); err == nil {
+			if url := c.previewFor(c.streamKeyOf(*vs)); url != "" && c.previewPx > 0 {
+				c.u.images.get(url, c.previewPx)
+			}
+		}
 		return
 	}
 	vs, err := c.st.Cabinet.VoiceState(r.ch.GuildID, r.user)
@@ -125,7 +141,18 @@ func (c *chatView) layoutLiveHover(gtx layout.Context) {
 		vs := h.vs
 		h.until = time.Time{}
 		c.startWatching(vs)
+		// To the call, with the stream big, as Discord takes the user there.
+		if ch, err := c.st.Cabinet.Channel(vs.ChannelID); err == nil {
+			c.openCall(*ch)
+			c.call.focus, c.call.focusStream = vs.UserID, true
+		}
 		return
+	}
+	// While the button is under the pointer or held, the card stays: a
+	// held button takes the pointer, and the card heard nothing more and
+	// closed before the click ended.
+	if h.vs.UserID.IsValid() && (h.watch.Hovered() || h.watch.Pressed()) && !time.Now().After(h.until) {
+		h.until = time.Now().Add(250 * time.Millisecond)
 	}
 	if !h.vs.UserID.IsValid() || time.Now().After(h.until) {
 		return
@@ -188,7 +215,7 @@ func (c *chatView) layoutLiveHover(gtx layout.Context) {
 	t := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
 	// Over the card, it stays.
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &h.card, Kinds: pointer.Enter | pointer.Move | pointer.Leave})
+		ev, ok := gtx.Event(pointer.Filter{Target: &h.card, Kinds: pointer.Enter | pointer.Move | pointer.Leave | pointer.Press | pointer.Drag | pointer.Release})
 		if !ok {
 			break
 		}
@@ -197,12 +224,15 @@ func (c *chatView) layoutLiveHover(gtx layout.Context) {
 		}
 	}
 	solid(gtx, h, dims)
+	call.Add(gtx.Ops)
+	// Over what is drawn, passing the pointer on: under the button, the
+	// card heard nothing while the pointer was on it, and closed before
+	// it could be clicked.
 	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	pass := pointer.PassOp{}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &h.card)
 	pass.Pop()
 	area.Pop()
-	call.Add(gtx.Ops)
 	t.Pop()
 }
 

@@ -23,11 +23,22 @@ func Load(path string, level slog.Level) (io.Closer, error) {
 		return nil, err
 	}
 
-	// The last session's log is kept beside the new one: what went wrong
-	// in it is often why the app was restarted.
-	prev := strings.TrimSuffix(path, filepath.Ext(path)) + ".prev" + filepath.Ext(path)
-	os.Remove(prev)
-	os.Rename(path, prev)
+	// The last sessions' logs are kept beside the new one: what went wrong
+	// in them is often why the app was restarted. Three, not one: a crash
+	// was lost once the app had been started twice since.
+	base, ext := strings.TrimSuffix(path, filepath.Ext(path)), filepath.Ext(path)
+	prevName := func(i int) string {
+		if i == 1 {
+			return base + ".prev" + ext
+		}
+		return fmt.Sprintf("%s.prev%d%s", base, i, ext)
+	}
+	const keep = 3
+	os.Remove(prevName(keep))
+	for i := keep - 1; i >= 1; i-- {
+		os.Rename(prevName(i), prevName(i+1))
+	}
+	os.Rename(path, prevName(1))
 
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.ModePerm)
 	if err != nil {

@@ -237,6 +237,13 @@ func (im *images) setColor(ck string, c color.NRGBA) {
 // get returns the picture at url scaled to size pixels, or nil while it loads
 // or if it failed. The window is redrawn once it loads. An animated GIF
 // returns its first frame; frame returns the one due.
+// room reports whether another picture can start loading now.
+func (im *images) room() bool {
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	return im.pendingLoads < imagePendingLoads/2
+}
+
 func (im *images) get(url string, size int) *paint.ImageOp {
 	if url == "" {
 		return nil

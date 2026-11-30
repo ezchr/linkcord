@@ -533,7 +533,21 @@ func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, nam
 					}
 					return d
 				}),
-				layout.Rigid(oneLine(bold(label(th, 14, colorHeader, name))).Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					// The name leaves LIVE its room: squeezed to nothing,
+					// the badge stood up as a tall red line, and the box
+					// with it.
+					if live {
+						m := op.Record(gtx.Ops)
+						bgtx := gtx
+						bgtx.Constraints = layout.Constraints{Max: image.Pt(1<<20, 1<<20)}
+						bw := liveBadge(bgtx, th).Size.X + gtx.Dp(6)
+						m.Stop()
+						gtx.Constraints.Max.X = max(gtx.Constraints.Max.X-bw, 0)
+						gtx.Constraints.Min.X = min(gtx.Constraints.Min.X, gtx.Constraints.Max.X)
+					}
+					return oneLine(bold(label(th, 14, colorHeader, name))).Layout(gtx)
+				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if !live {
 						return layout.Dimensions{}
