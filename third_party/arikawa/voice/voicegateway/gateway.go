@@ -97,7 +97,7 @@ func New(state State, dave godave.SessionCreateFunc) *Gateway {
 	endpoint := "wss://" + strings.TrimSuffix(state.Endpoint, ":80") + "/?v=" + Version
 
 	g := &Gateway{
-		gateway: ws.NewGateway(ws.NewWebsocket(ws.NewCodec(OpUnmarshalers), endpoint), &DefaultGatewayOpts),
+		gateway: ws.NewGateway(ws.NewVoiceWebsocket(ws.NewCodec(OpUnmarshalers), endpoint), &DefaultGatewayOpts),
 		state:   state,
 		ssrcs:   make(map[uint32]discord.UserID),
 	}

@@ -426,6 +426,13 @@ func (s *Stream) requestKeyframe() {
 // bitrate to the picture.
 const keyframeEvery = 30 * time.Second
 
+// idrRetry is how long a keyframe asked for may take before it is asked for
+// again, and idrGiveUp before the encoder is opened anew to get one.
+const (
+	idrRetry  = 300 * time.Millisecond
+	idrGiveUp = 1500 * time.Millisecond
+)
+
 // streamFrame is a picture handed from the capture thread to the encoder
 // thread: in buf, converted by the processor, or in tex, converted by the
 // graphics card; neither to send the last picture again.
@@ -749,7 +756,7 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 		}
 	}()
 	idrEvery := fps * int(keyframeEvery/time.Second)
-	var rateAt time.Time
+	var rateAt, idrWanted time.Time
 	rateNow := 0
 	for job := range jobs {
 		if s.stopped.Load() {
@@ -767,6 +774,24 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 			last = job
 		}
 		onGPU := job.tex != nil
+		// A keyframe a viewer waits for: some graphics cards' encoders
+		// ignore the request, or lose it, and the viewer would wait for the
+		// next one on schedule, up to keyframeEvery. Asked again after
+		// idrRetry, and after idrGiveUp a new encoder, which starts with one.
+		if job.idr && idrWanted.IsZero() {
+			idrWanted = time.Now()
+		}
+		if !idrWanted.IsZero() && enc != nil {
+			switch waited := time.Since(idrWanted); {
+			case waited > idrGiveUp:
+				s.log.Warn("the encoder gave no keyframe; opening it again", "encoder", enc.name, "waited", waited)
+				enc.close()
+				enc = nil
+				idrWanted = time.Now()
+			case waited > idrRetry:
+				job.idr = true
+			}
+		}
 		// A new size gets a new encoder, which starts with a keyframe; so
 		// does a texture of another device, as after a change of resolution.
 		if enc == nil || enc.w != job.w || enc.h != job.h || onGPU && !enc.textures(job.dev) {
@@ -861,6 +886,12 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 		}
 		if idr {
 			st.idrs.Add(1)
+			if !idrWanted.IsZero() {
+				if waited := time.Since(idrWanted); waited > idrRetry {
+					s.log.Info("keyframe late", "waited", waited)
+				}
+				idrWanted = time.Time{}
+			}
 		}
 		if frame == nil {
 			continue

@@ -59,7 +59,11 @@ type callView struct {
 	// focus is whose card is shown big, with the others in a row under it,
 	// as a click on a card does; cards are their cards' clicks.
 	focus discord.UserID
-	cards map[discord.UserID]*widget.Clickable
+	// focusStream is whether the big card is focus's stream, not them.
+	focusStream bool
+	cards       map[discord.UserID]*widget.Clickable
+	// streamCards are the clicks of the cards of streams.
+	streamCards map[discord.UserID]*widget.Clickable
 	// viewers is the pointer over the faces of who watches the user's stream.
 	viewers gesture.Hover
 }
@@ -179,10 +183,19 @@ func (c *chatView) updateCall(gtx layout.Context) {
 	}
 	for id, cl := range cv.cards {
 		if cl.Clicked(gtx) {
-			if cv.focus == id {
+			if cv.focus == id && !cv.focusStream {
 				cv.focus = 0
 			} else {
-				cv.focus = id
+				cv.focus, cv.focusStream = id, false
+			}
+		}
+	}
+	for id, cl := range cv.streamCards {
+		if cl.Clicked(gtx) {
+			if cv.focus == id && cv.focusStream {
+				cv.focus, cv.focusStream = 0, false
+			} else {
+				cv.focus, cv.focusStream = id, true
 			}
 		}
 	}
@@ -262,7 +275,7 @@ func (c *chatView) layoutCall(gtx layout.Context) layout.Dimensions {
 				if len(states) == 0 {
 					return layout.Center.Layout(gtx, label(th, 16, colorMuted, "No one is here yet").Layout)
 				}
-				return c.layoutCallGrid(gtx, ch.GuildID, states)
+				return c.layoutCallGrid(gtx, ch.GuildID, callTiles(states))
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -295,13 +308,35 @@ func gridFit(n, w, h, gap int) (cols, tw, th int) {
 	return cols, tw, th
 }
 
-func (c *chatView) layoutCallGrid(gtx layout.Context, guildID discord.GuildID, states []discord.VoiceState) layout.Dimensions {
+// callTile is a card of the call: someone in it, or, as on Discord, a
+// second card for what they stream.
+type callTile struct {
+	vs     discord.VoiceState
+	stream bool
+}
+
+// callTiles is the cards of the call: the streams first, on the left, then
+// everyone's own.
+func callTiles(states []discord.VoiceState) []callTile {
+	tiles := make([]callTile, 0, len(states)+1)
+	for _, vs := range states {
+		if vs.SelfStream {
+			tiles = append(tiles, callTile{vs: vs, stream: true})
+		}
+	}
+	for _, vs := range states {
+		tiles = append(tiles, callTile{vs: vs})
+	}
+	return tiles
+}
+
+func (c *chatView) layoutCallGrid(gtx layout.Context, guildID discord.GuildID, states []callTile) layout.Dimensions {
 	size := gtx.Constraints.Max
 	gap := gtx.Dp(8)
-	if i := slices.IndexFunc(states, func(vs discord.VoiceState) bool { return vs.UserID == c.call.focus }); i >= 0 {
+	if i := slices.IndexFunc(states, func(t callTile) bool { return t.vs.UserID == c.call.focus && t.stream == c.call.focusStream }); i >= 0 {
 		return c.layoutCallFocus(gtx, guildID, states, i)
 	}
-	c.call.focus = 0
+	c.call.focus, c.call.focusStream = 0, false
 	cols, tw, th := gridFit(len(states), size.X, size.Y, gap)
 	if cols == 0 {
 		return layout.Dimensions{Size: size}
@@ -325,7 +360,7 @@ func (c *chatView) layoutCallGrid(gtx layout.Context, guildID discord.GuildID, s
 
 // layoutCallFocus shows the card of states[focus] big, and the others in a
 // row under it, as many as fit.
-func (c *chatView) layoutCallFocus(gtx layout.Context, guildID discord.GuildID, states []discord.VoiceState, focus int) layout.Dimensions {
+func (c *chatView) layoutCallFocus(gtx layout.Context, guildID discord.GuildID, states []callTile, focus int) layout.Dimensions {
 	size := gtx.Constraints.Max
 	gap := gtx.Dp(8)
 	others := slices.Delete(slices.Clone(states), focus, focus+1)
@@ -395,7 +430,11 @@ func (c *chatView) cardColor(guildID discord.GuildID, vs discord.VoiceState, px 
 // middle, and their name at the bottom left.
 //
 // A click on it shows it big, or back among the others if big already.
-func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, vs discord.VoiceState, big bool) layout.Dimensions {
+func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, t callTile, big bool) layout.Dimensions {
+	if t.stream {
+		return c.layoutStreamTile(gtx, guildID, t.vs, big)
+	}
+	vs := t.vs
 	size := gtx.Constraints.Max
 	radius := gtx.Dp(8)
 	// The click goes under what is drawn on the card, which may take the
@@ -411,52 +450,9 @@ func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, v
 	paint.FillShape(gtx.Ops, c.cardColor(guildID, vs, min(size.Y*2/5, gtx.Dp(96), size.X*2/5)), rr.Op(gtx.Ops))
 
 	name := c.memberName(guildID, vs.UserID, vs.Member)
-	if vs.UserID == c.me.ID {
-		if img := c.u.streamPreview(); img != nil {
-			c.layoutStreamCard(gtx, img, size, radius)
-			// The preview is made as wide as the card, and shown as it is.
-			if s := c.u.voice.stream; s != nil {
-				s.SetPreviewWidth(size.X)
-			}
-			// A new preview redraws the window (golive.Params.OnPreview);
-			// this only keeps a card whose stream went quiet up to date.
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second)})
-			c.layoutCardName(gtx, vs, name, size, true)
-			if rightClicked(gtx, c.rightTag("card"+vs.UserID.String()), size) {
-				c.openUserMenu(vs.UserID, guildID, vs.ChannelID)
-			}
-			// Who watches: how many on a small card; on a big one their
-			// faces at the top right, and their names under the pointer.
-			pad := gtx.Dp(8)
-			if big {
-				c.layoutViewerFaces(gtx, guildID, size)
-			} else {
-				t := op.Offset(image.Pt(pad, pad)).Push(gtx.Ops)
-				c.layoutViewers(gtx, guildID)
-				t.Pop()
-			}
-			return layout.Dimensions{Size: size}
-		}
-	}
 	px := min(size.Y*2/5, gtx.Dp(96), size.X*2/5)
-	// Someone else's stream: shown once watched, as on Discord, with a
-	// button to watch it under their avatar until then.
 	var watchBtn func()
-	if vs.UserID != c.me.ID && vs.SelfStream {
-		shown, btn := c.layoutWatchedCard(gtx, vs, size, radius, (size.Y+px)/2+gtx.Dp(12))
-		watchBtn = btn
-		if shown {
-			// Each picture of the stream redraws the window as it comes
-			// (OnFrame); redrawing 33 times a second besides cost a frame
-			// each for nothing on a still screen.
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second)})
-			c.layoutCardName(gtx, vs, name, size, true)
-			if rightClicked(gtx, c.rightTag("card"+vs.UserID.String()), size) {
-				c.openUserMenu(vs.UserID, guildID, vs.ChannelID)
-			}
-			return layout.Dimensions{Size: size}
-		}
-	} else if c.watched(vs.UserID) != nil && !vs.SelfStream {
+	if c.watched(vs.UserID) != nil && !vs.SelfStream {
 		// They stopped sharing.
 		c.stopWatchingOne(vs.UserID)
 	}

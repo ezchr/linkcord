@@ -555,6 +555,8 @@ func (c *chatView) joinVoice(ch discord.Channel) {
 	if st := u.voiceStatus(); st.ChannelID == ch.ID && (u.voice.demoChannel.IsValid() || !st.Joined || u.voice.session == nil || u.voice.session.Connected()) {
 		return
 	}
+	// Each join shows the streams' previews as they are now.
+	c.forgetPreviews()
 	if err := c.joinable(ch); err != nil {
 		u.voiceFailed("Could not join "+ch.Name, err)
 		return

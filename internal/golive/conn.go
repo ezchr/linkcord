@@ -179,7 +179,7 @@ func dial(ctx context.Context, endpoint string, id identifyCommand, channelID ui
 	if strings.HasPrefix(endpoint, "ws://") {
 		url = endpoint + "/?v=" + voicegateway.Version
 	}
-	c.gw = ws.NewGateway(ws.NewWebsocket(ws.NewCodec(unmarshalers), url), &voicegateway.DefaultGatewayOpts)
+	c.gw = ws.NewGateway(ws.NewVoiceWebsocket(ws.NewCodec(unmarshalers), url), &voicegateway.DefaultGatewayOpts)
 	return c, c.gw.Connect(ctx, (*connHandler)(c))
 }
 

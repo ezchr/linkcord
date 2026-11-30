@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -32,6 +33,19 @@ type Websocket struct {
 
 	sendLimiter *rate.Limiter
 	dialLimiter *rate.Limiter
+	unthrottled bool
+}
+
+// NewVoiceWebsocket creates a Websocket for a voice or stream server, which
+// does not hold commands to the main gateway's 120 a minute: a join sends
+// a dozen at once, and the main gateway's limiter made each past the fifth
+// wait half a second. (Added by Linkcord.)
+func NewVoiceWebsocket(c Codec, addr string) *Websocket {
+	ws := NewWebsocket(c, addr)
+	ws.unthrottled = true
+	ws.sendLimiter = rate.NewLimiter(rate.Inf, 1)
+	ws.dialLimiter = rate.NewLimiter(rate.Every(time.Second), 1)
+	return ws
 }
 
 // NewWebsocket creates a default Websocket with the given address.
@@ -76,7 +90,9 @@ func (ws *Websocket) Dial(ctx context.Context) (<-chan Op, error) {
 
 	// Reset the send limiter.
 	// TODO: see if each limit only applies to one connection or not.
-	ws.sendLimiter = NewSendLimiter()
+	if !ws.unthrottled {
+		ws.sendLimiter = NewSendLimiter()
+	}
 
 	return ws.conn.Dial(ctx, ws.addr)
 }
