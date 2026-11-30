@@ -17,6 +17,7 @@
 // The interfaces asked for, written out rather than taken from dxguid, which
 // would have to be linked.
 static const GUID lc_IID_IDXGIFactory1 = {0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}};
+static const GUID lc_IID_IDXGIDevice = {0x54ec77fa, 0x1377, 0x44e6, {0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}};
 static const GUID lc_IID_IDXGIOutput1 = {0x00cddea8, 0x939b, 0x4b83, {0xa3, 0x40, 0xa6, 0x85, 0x22, 0x66, 0x66, 0xcc}};
 static const GUID lc_IID_ID3D11Texture2D = {0x6f15aaf2, 0xd208, 0x4e89, {0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}};
 static const GUID lc_IID_ID3D11VideoDevice = {0x10ec4d5b, 0x975a, 0x4689, {0xb9, 0xe4, 0xd0, 0xaa, 0xc3, 0x0f, 0xe3, 0x33}};
@@ -162,6 +163,15 @@ static HRESULT duplicate(lc_dupl *d) {
 				d->gen++;
 				// The encoder's threads use the device too.
 				lc_mt_protect((IUnknown *)d->dev);
+				// Ahead of a game's work on the graphics card, as OBS does:
+				// behind it, a picture took up to a tenth of a second to
+				// encode, and the stream fell to a few a second. Without the
+				// right to raise it, Windows keeps the default.
+				IDXGIDevice *xd = NULL;
+				if (SUCCEEDED(ID3D11Device_QueryInterface(d->dev, &lc_IID_IDXGIDevice, (void **)&xd))) {
+					IDXGIDevice_SetGPUThreadPriority(xd, 7);
+					IDXGIDevice_Release(xd);
+				}
 			}
 			if (SUCCEEDED(hr) && d->hwnd) {
 				d->wgc = lc_wgc_open_window(d->dev, d->hwnd);

@@ -234,6 +234,9 @@ func (c *chatView) updateStreamPicker(gtx layout.Context) {
 			u.voice.stream = nil
 			go func() {
 				old.Stop()
+				// Discord takes a moment to end the old one; asked for a new
+				// one at once, it gave no server, and the stream was gone.
+				time.Sleep(2 * time.Second)
 				u.post(func() { c.startStream(src, q) })
 			}()
 			return
@@ -553,7 +556,7 @@ func (c *chatView) startStream(src golive.Source, q golive.Quality) {
 		defer cancel()
 		started, err := golive.Start(ctx, params)
 		// The stream server sometimes never answers a first try.
-		if err != nil && ctx.Err() == nil && strings.Contains(err.Error(), "did not answer") {
+		if err != nil && ctx.Err() == nil && (strings.Contains(err.Error(), "did not answer") || strings.Contains(err.Error(), "did not give a stream server")) {
 			slog.Warn("the stream server did not answer; trying again", "err", err)
 			started, err = golive.Start(ctx, params)
 		}
