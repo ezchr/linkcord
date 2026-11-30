@@ -27,6 +27,8 @@ type streamClip struct {
 	keep  time.Duration
 	video []clipPicture
 	audio []clipSound
+	// lastKey is when the last keyframe kept came.
+	lastKey time.Time
 }
 
 type clipPicture struct {
@@ -52,14 +54,24 @@ func (w *Watch) SetClipLength(d time.Duration) {
 	}
 }
 
-func (c *streamClip) picture(h []byte, key bool) {
+// picture keeps a picture of the stream. It reports whether a keyframe is
+// wanted: the last one kept is about to be cut, and a stream that sends one
+// only when asked, as Discord's own client, would otherwise leave nothing
+// that a clip can start from.
+func (c *streamClip) picture(h []byte, key bool) bool {
+	return c.pictureAt(h, key, time.Now())
+}
+
+func (c *streamClip) pictureAt(h []byte, key bool, now time.Time) (wantKey bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.keep <= 0 {
-		return
+		return false
 	}
-	now := time.Now()
 	c.video = append(c.video, clipPicture{at: now, h: slices.Clone(h), key: key})
+	if key {
+		c.lastKey = now
+	}
 	// Kept from the last keyframe before what clips can reach, which the
 	// rest is built on.
 	cut := now.Add(-c.keep)
@@ -72,12 +84,24 @@ func (c *streamClip) picture(h []byte, key bool) {
 			from = i
 		}
 	}
+	// With no keyframe since, the one kept would hold everything after it
+	// for as long as the stream is watched: past twice the length of a
+	// clip, what is older than a clip goes all the same.
+	if from == 0 && c.video[0].at.Before(cut.Add(-c.keep)) {
+		from = slices.IndexFunc(c.video, func(p clipPicture) bool { return p.at.After(cut) })
+		if from < 0 {
+			from = len(c.video) - 1
+		}
+	}
 	if from > 0 {
 		c.video = slices.Delete(c.video, 0, from)
 	}
 	for len(c.audio) > 0 && c.audio[0].at.Before(c.video[0].at) {
 		c.audio = c.audio[1:]
 	}
+	// A keyframe is wanted once the first picture kept is older than a clip
+	// and no keyframe came after it.
+	return c.video[0].at.Before(cut) && !c.lastKey.After(c.video[0].at)
 }
 
 func (c *streamClip) sound(packet []byte) {

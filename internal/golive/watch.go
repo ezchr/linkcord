@@ -1046,7 +1046,9 @@ func (w *Watch) decode(au []byte) {
 		}
 		w.needIDR.Store(false)
 	}
-	w.clip.picture(pic, hasIDR(pic))
+	if w.clip.picture(pic, hasIDR(pic)) {
+		w.requestKeyframe()
+	}
 	for _, nal := range splitNALs(pic) {
 		if len(nal) > 1 && nal[0]&0x1F == 7 {
 			if sw, sh, err := spsSize(nal[1:]); err == nil {
