@@ -150,7 +150,9 @@ func (c *chatView) attachPaths(paths []string) {
 			break
 		}
 		if limit := c.uploadLimit(); info.Size() > limit {
-			c.sendErr = fmt.Sprintf(tr("\"%s\" is %s; you can send files up to %s here."), filepath.Base(p), formatSize(uint64(info.Size())), formatSize(uint64(limit)))
+			// Too big for one file here: zipped and cut into parts that
+			// each fit, sent together.
+			c.splitAttach(p, info.Size(), limit)
 			continue
 		}
 		c.comp.files = append(c.comp.files, &pendingFile{path: p, name: filepath.Base(p), size: info.Size()})
