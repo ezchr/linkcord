@@ -27,6 +27,7 @@ type guildProfile struct {
 	MemberCount uint64 `json:"member_count"`
 	OnlineCount uint64 `json:"online_count"`
 	BrandColor  string `json:"brand_color_primary"`
+	Tag         string `json:"tag"`
 }
 
 // tagCard is the card a click on a server tag opens, as on Discord.

@@ -68,6 +68,11 @@ type guildSettings struct {
 	saving                 bool
 	bannerBtns             [10]widget.Clickable
 	brand                  fetched[guildProfile]
+	// tag is the server's tag; tagLoaded is set once the profile filled it.
+	tag                    widget.Editor
+	origTag                string
+	tagLoaded, canTag      bool
+	tagSave                widget.Clickable
 	sysFlags               [4]widget.Clickable
 	sysChan, afkChan, afkT widget.Clickable
 	notify                 [2]widget.Clickable
@@ -123,6 +128,8 @@ func (c *chatView) openGuildSettings(guildID discord.GuildID) {
 	gs.origName, gs.origDesc = g.Name, g.Description
 	gs.name.SetText(g.Name)
 	gs.desc.SetText(g.Description)
+	gs.tag.SingleLine = true
+	gs.canTag = c.guildPerms(guildID).Has(discord.PermissionManageGuild)
 	c.showGuildPage(gsProfile)
 }
 
@@ -303,6 +310,19 @@ func (c *chatView) updateGuildSettings(gtx layout.Context) {
 	}
 	if gs.iconRemove.Clicked(gtx) {
 		c.patchGuild(func(g *discord.Guild) { g.Icon = "" }, map[string]any{"icon": nil})
+	}
+	// The tag is not trimmed nor capped: what is typed is sent, and Discord
+	// says if it refuses it.
+	if gs.brand.loaded && !gs.tagLoaded {
+		gs.tagLoaded, gs.origTag = true, gs.brand.data.Tag
+		gs.tag.SetText(gs.origTag)
+	}
+	if gs.tagSave.Clicked(gtx) && gs.canTag && gs.tag.Text() != gs.origTag {
+		t := gs.tag.Text()
+		c.guildRequest("PATCH", api.EndpointGuilds+id+"/profile", map[string]any{"tag": t}, func() {
+			gs.origTag, gs.brand.data.Tag = t, t
+			c.retagCached(gs.guildID, t)
+		})
 	}
 	for i := range gs.bannerBtns {
 		if gs.bannerBtns[i].Clicked(gtx) {
@@ -724,6 +744,23 @@ func (c *chatView) guildProfileRows() []layout.Widget {
 			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, rows*h+(rows-1)*gapPx)}
 		},
 		gap(20),
+		func(gtx layout.Context) layout.Dimensions {
+			if !gs.canTag {
+				return layout.Dimensions{}
+			}
+			return stacked(
+				section(th, "Server Tag", "The short tag members can wear next to their names."),
+				func(gtx layout.Context) layout.Dimensions { return textField(gtx, th, &gs.tag, "Server tag") },
+				gap(8),
+				func(gtx layout.Context) layout.Dimensions {
+					if !gs.tagLoaded || gs.tag.Text() == gs.origTag {
+						return layout.Dimensions{}
+					}
+					return button(gtx, th, &gs.tagSave, colorAccent, "Save Tag")
+				},
+				gap(20),
+			)(gtx)
+		},
 		section(th, "Description", "How did your server get started? Why should people join?"),
 		func(gtx layout.Context) layout.Dimensions {
 			return textField(gtx, th, &gs.desc, "Tell people about your server")
@@ -1037,4 +1074,17 @@ func (c *chatView) loadSafetyChannel() {
 			}
 		})
 	}()
+}
+
+// retagCached puts the server's new tag on the tags Linkcord keeps of it:
+// the user's own and the server menu's.
+func (c *chatView) retagCached(guildID discord.GuildID, tag string) {
+	if pg := c.me.PrimaryGuild; pg != nil && pg.GuildID == guildID {
+		pg.Tag = tag
+	}
+	if pg := c.gmenu.tags[guildID]; pg != nil {
+		cp := *pg
+		cp.Tag = tag
+		c.gmenu.tags[guildID] = &cp
+	}
 }
