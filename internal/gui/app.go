@@ -678,12 +678,14 @@ func (u *ui) quit() {
 // time (3.6 times the GC CPU) to save 20 MB, so the limit is a ceiling for
 // spikes, not what keeps the heap small; letting go of the state of servers
 // and channels not shown does that (memory_prune.go). A GOGC or GOMEMLIMIT
-// set in the environment is left as it is.
+// set in the environment is left as it is. The limit is 1 GB: at 320 MB, a
+// live heap grown near it over hours of streaming had the collector use half
+// the CPU without end.
 func tuneMemory() {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(75)
 	}
 	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(320 << 20)
+		debug.SetMemoryLimit(1 << 30)
 	}
 }

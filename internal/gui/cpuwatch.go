@@ -43,6 +43,12 @@ func watchCPU() {
 		if high++; high < needed {
 			continue
 		}
+		// What the heap holds then is kept too: the collector running
+		// without end is what high use has been.
+		if h, err := os.Create(filepath.Join(filepath.Dir(logPath()), "cpu-high-heap.pprof")); err == nil {
+			pprof.Lookup("heap").WriteTo(h, 0)
+			h.Close()
+		}
 		path := filepath.Join(filepath.Dir(logPath()), "cpu-high.pprof")
 		f, err := os.Create(path)
 		if err != nil {
