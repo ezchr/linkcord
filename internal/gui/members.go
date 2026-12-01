@@ -330,6 +330,14 @@ func (c *chatView) memberItem(gtx layout.Context, m *discord.Member, w func(gtx 
 				if hovered {
 					paint.FillShape(gtx.Ops, withAlpha(colorHover, 0xb0), rr.Op(gtx.Ops))
 				}
+				// A right click opens the user's menu, as on Discord.
+				if rightClicked(gtx, c.rightTag("member"+m.User.ID.String()), size) {
+					var chID discord.ChannelID
+					if ch := c.selChannel; ch != nil {
+						chID = ch.ID
+					}
+					c.openUserMenu(m.User.ID, c.selGuild, chID)
+				}
 				return layout.Dimensions{Size: size}
 			},
 			func(gtx layout.Context) layout.Dimensions {

@@ -27,17 +27,26 @@ func (u *ui) watchUpdates() {
 	if os.Getenv("LINKCORD_NO_UPDATE") == "1" || os.Getenv("LINKCORD_DEMO") == "1" {
 		return
 	}
+	// First a few minutes after start, then every half hour.
+	wait := 5 * time.Minute
 	for {
-		time.Sleep(30 * time.Minute)
+		time.Sleep(wait)
+		wait = 30 * time.Minute
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		release, err := update.NewManager(version.String(), "").Check(ctx)
 		cancel()
 		if err != nil || release == nil {
+			slog.Info("could not look for an update", "err", err)
 			continue
 		}
-		if newer, err := update.Newer(release.Tag, version.String()); err == nil && newer {
+		newer, err := update.Newer(release.Tag, version.String())
+		slog.Info("looked for an update", "latest", release.Tag, "newer", newer, "err", err)
+		if err == nil && newer {
 			tag := release.Tag
-			u.post(func() { u.update.tag = tag })
+			u.post(func() {
+				u.update.tag = tag
+				u.win.Invalidate()
+			})
 		}
 	}
 }
@@ -70,6 +79,7 @@ func (u *ui) restartForUpdate() {
 		u.voiceInfo("Could not restart Linkcord: " + err.Error())
 		return
 	}
+	u.saveResume()
 	slog.Info("restarting for the update", "to", u.update.tag)
 	u.quit()
 }

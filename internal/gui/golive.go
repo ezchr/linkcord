@@ -502,6 +502,7 @@ func chip(gtx layout.Context, th *material.Theme, click *widget.Clickable, txt s
 
 // startStream shares src at q in the voice channel joined.
 func (c *chatView) startStream(src golive.Source, q golive.Quality) {
+	c.u.voice.streamSrc, c.u.voice.streamQ = src, q
 	u := c.u
 	v := &u.voice
 	chID := u.voiceChannel()

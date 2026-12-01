@@ -89,6 +89,10 @@ type voiceState struct {
 	// starting, and picker is the window to choose it. demoStream is the
 	// picture of what the demo pretends to share.
 	stream         *golive.Stream
+	// streamSrc and streamQ are what the stream shares and how, kept to
+	// start it again after a restart for an update.
+	streamSrc golive.Source
+	streamQ   golive.Quality
 	streamStarting bool
 	picker         streamPicker
 	demoStream     *image.RGBA

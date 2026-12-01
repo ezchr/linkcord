@@ -788,7 +788,9 @@ func (c *chatView) load(ready *gateway.ReadyEvent) {
 			c.watchGameHeartbeats()
 			c.watchVoiceStats()
 			c.watchScheduled()
-			c.checkLostVoice()
+			if !c.resumeAfterUpdate() {
+				c.checkLostVoice()
+			}
 		}
 	}
 	c.startCommunity()
