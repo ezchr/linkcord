@@ -30,7 +30,6 @@ import (
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/utils/json/option"
-	"github.com/ayn2op/arikawa/v3/utils/sendpart"
 	"github.com/ncruces/zenity"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 )
@@ -974,17 +973,20 @@ func (c *chatView) send() {
 						}
 					}
 				}
-				for _, f := range files {
-					file, ferr := os.Open(f.path)
-					if ferr != nil {
-						c.u.post(func() {
-							cs.sending = false
-							c.sendErr = "Could not open \"" + f.name + "\": " + ferr.Error()
-						})
-						return
+				// Each file goes to Discord's storage first, one after the
+				// other, as its client does; all in the message's own
+				// request, big ones ran past the request's time limit.
+				for i, f := range files {
+					up, uerr := c.cloudUpload(id, f.path, f.name, f.size, sentBytes)
+					if uerr != nil {
+						err = uerr
+						break
 					}
-					opened = append(opened, file)
-					data.Files = append(data.Files, sendpart.File{Name: f.name, Reader: &countingReader{r: file, n: sentBytes}})
+					up.ID = fmt.Sprint(i)
+					data.Attachments = append(data.Attachments, up)
+				}
+				if err != nil {
+					break
 				}
 			}
 			var sentMsg *discord.Message

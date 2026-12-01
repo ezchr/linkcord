@@ -134,6 +134,8 @@ const (
 )
 
 type ui struct {
+	// update is a newer Linkcord found while running.
+	update updateNotice
 	win        *app.Window
 	th         *material.Theme
 	frameCount uint64
@@ -309,6 +311,7 @@ func (u *ui) runPending() {
 func (u *ui) loop() error {
 	stopProfile := u.startPerformanceProfile()
 	go watchCPU()
+	go u.watchUpdates()
 	defer stopProfile()
 	stopResumeWatchdog := u.startResumeWatchdog()
 	defer stopResumeWatchdog()

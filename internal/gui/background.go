@@ -25,7 +25,10 @@ type pictureSettings struct {
 	// Dim is how dark the picture is made, in percent.
 	Dim int `json:"dim"`
 	// Blur is from 0, sharp, to maxBlur.
-	Blur   int               `json:"blur,omitempty"`
+	Blur int `json:"blur,omitempty"`
+	// Opacity is how solid the columns are over the picture, in percent
+	// of the chat's; 0 is the default, defaultOpacity.
+	Opacity int               `json:"opacity,omitempty"`
 	Colors map[string]string `json:"colors,omitempty"`
 }
 
@@ -33,6 +36,8 @@ const (
 	maxBlur    = 10
 	defaultDim = 45
 	maxDim     = 95
+	// defaultOpacity is the chat's alpha, paneAlphaChat, in percent.
+	defaultOpacity = 62
 	// pictureKey is the preset of the colors taken from the picture.
 	pictureKey = "picture"
 )
@@ -145,10 +150,20 @@ func (u *ui) layoutBackground(gtx layout.Context) bool {
 
 // pictureDim is how dark the picture is made: as the user chose, or darker
 // if text would not read over its bright parts.
-func pictureDim(chosen float64, bright colorT) float64 {
-	text := []colorT{colorText, colorMuted, colorChannel}
-	need := minPictureDim(text, colorChat, paneAlphaChat, bright)
-	return min(max(chosen, need, 0), 1)
+//
+// As chosen: the brightness and the columns' opacity are the user's, who
+// asked to pick them; darkening more than chosen made the slider seem to do
+// nothing on a bright picture.
+func pictureDim(chosen float64, _ colorT) float64 {
+	return min(max(chosen, 0), 1)
+}
+
+// opacity is the columns' opacity chosen, in percent.
+func (p *pictureSettings) opacity() int {
+	if p == nil || p.Opacity <= 0 {
+		return defaultOpacity
+	}
+	return p.Opacity
 }
 
 // minPictureDim is the least the picture must be darkened for every color
@@ -367,5 +382,8 @@ func (c *chatView) paneFill(col colorT, alpha float64) colorT {
 	if !c.pictureShown {
 		return col
 	}
+	// Each column as solid as chosen, keeping how much more the server
+	// list is than the chat.
+	alpha = min(alpha*float64(c.u.appearance.Picture.opacity())/defaultOpacity, 1)
 	return withAlpha(col, uint8(alpha*255+0.5))
 }

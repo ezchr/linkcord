@@ -373,6 +373,9 @@ func (c *chatView) layoutToolbar(gtx layout.Context, m discord.Message, row layo
 					if k == actReact {
 						return glyphButton(gtx, btn, false, emojiGlyph, colorChat)
 					}
+					if k == actPin {
+						return glyphButton(gtx, btn, false, pinGlyph, colorChat)
+					}
 					return iconButton(gtx, btn, ic, colorMuted, hover)
 				}))
 			}
@@ -410,8 +413,6 @@ func actionIcon(k actionKind) (*widget.Icon, colorT) {
 		return iconTranslate, colorHeader
 	case actThread:
 		return iconMenuThreads, colorHeader
-	case actPin:
-		return iconPin, colorHeader
 	default:
 		return iconDelete, colorRed
 	}

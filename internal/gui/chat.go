@@ -319,6 +319,10 @@ type chatView struct {
 	cols         paneRects
 	pictureShown bool
 	guildWheel   bool
+	// guildBar is the strip's scroll bar, and guildBarHover whether the
+	// pointer is over it.
+	guildBar      bool
+	guildBarHover bool
 
 	composer    widget.Editor
 	typingUntil time.Time
@@ -1761,7 +1765,7 @@ func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
 		c.guildList.Axis = layout.Horizontal
 		c.updateGuildWheel(gtx)
 	}
-	dims := listLayout(gtx, th, &c.guildList, len(entries)+head, func(gtx layout.Context, i int) layout.Dimensions {
+	elem := func(gtx layout.Context, i int) layout.Dimensions {
 		if i < head {
 			var dims layout.Dimensions
 			if i == 0 {
@@ -1804,8 +1808,22 @@ func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
 			)
 		}
 		return c.layoutGuildEntry(gtx, entries[i-head])
-	})
+	}
+	var dims layout.Dimensions
+	if across {
+		// Across, its own bar on the side away from the window's edge, in
+		// a color that shows, and the wheel over all of it on top.
+		dims = c.guildList.List.Layout(gtx, len(entries)+head, elem)
+		c.guildWheelArea(gtx, dims.Size)
+	} else {
+		dims = listLayout(gtx, th, &c.guildList, len(entries)+head, elem)
+	}
 	c.guildDropArea(gtx, head)
+	if across {
+		// Last, over all the strip's other handlers, for its press to be
+		// its own.
+		c.layoutGuildStripBar(gtx, dims.Size)
+	}
 	return dims
 }
 

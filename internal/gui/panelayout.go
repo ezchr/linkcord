@@ -9,6 +9,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 )
 
 // paneLayout is where the user put each bar of the window: the server list
@@ -195,8 +196,74 @@ func (c *chatView) updateGuildWheel(gtx layout.Context) {
 			c.guildList.Position.BeforeEnd = true
 		}
 	}
-	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+}
+
+// guildWheelArea takes the wheel over the strip, over the servers: under
+// them, the list's own sideways handler took the wheel and did nothing.
+func (c *chatView) guildWheelArea(gtx layout.Context, size image.Point) {
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	// Clicks go on to the servers and the bar under it.
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &c.guildWheel)
+}
+
+// layoutGuildStripBar is the strip's scroll bar: at its top when the strip
+// is at the bottom of the window, at its bottom when at the top.
+func (c *chatView) layoutGuildStripBar(gtx layout.Context, size image.Point) {
+	pos := c.guildList.Position
+	if pos.Count == 0 || pos.Length <= size.X {
+		return
+	}
+	avg := float32(pos.Length) / float32(pos.Count)
+	start := (float32(pos.First)*avg + float32(pos.Offset)) / float32(pos.Length)
+	end := start + float32(size.X)/float32(pos.Length)
+	start, end = max(start, 0), min(end, 1)
+	h := gtx.Dp(4)
+	y := size.Y - h - gtx.Dp(1)
+	if c.u.appearance.Layout.normal().Servers == placeBottom {
+		y = gtx.Dp(1)
+	}
+	// Pressed or dragged, the bar moves the strip there, the thumb's middle
+	// under the pointer; over a strip of its own, wider than it looks.
+	hit := image.Rect(0, y-gtx.Dp(4), size.X, y+h+gtx.Dp(4))
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &c.guildBar, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Enter | pointer.Leave})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		switch e.Kind {
+		case pointer.Enter:
+			c.guildBarHover = true
+		case pointer.Leave:
+			c.guildBarHover = false
+		case pointer.Press, pointer.Drag:
+			if e.Kind == pointer.Press {
+				gtx.Execute(pointer.GrabCmd{Tag: &c.guildBar, ID: e.PointerID})
+			}
+			f := e.Position.X/float32(size.X) - (end-start)/2
+			f = min(max(f, 0), 1-(end-start))
+			c.guildList.Position.First = 0
+			c.guildList.Position.Offset = int(f * float32(pos.Length))
+			c.guildList.Position.BeforeEnd = true
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}
+	area := clip.Rect(hit).Push(gtx.Ops)
+	pointer.CursorPointer.Add(gtx.Ops)
+	event.Op(gtx.Ops, &c.guildBar)
+	area.Pop()
+	if c.guildBarHover {
+		h = gtx.Dp(6)
+		y = min(y, size.Y-h-gtx.Dp(1))
+	}
+	track := image.Rect(0, y, size.X, y+h)
+	paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.UniformRRect(track, h/2).Op(gtx.Ops))
+	thumb := image.Rect(int(start*float32(size.X)), y, int(end*float32(size.X)), y+h)
+	paint.FillShape(gtx.Ops, withAlpha(colorText, 0x70), clip.UniformRRect(thumb, h/2).Op(gtx.Ops))
 }
 
 // layoutPane lays out w in the rectangle r of the window, filled with bg.

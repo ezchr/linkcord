@@ -21,7 +21,7 @@ import (
 // Appearance page.
 type customizeView struct {
 	pickPicture, removePicture widget.Clickable
-	dim, blur                  slider
+	dim, blur, opacity         slider
 	// pictureErr is why the picture chosen could not be used, and
 	// prevPicture the one it was to replace, kept if it cannot.
 	pictureErr  string
@@ -162,7 +162,14 @@ func (c *chatView) updateCustomize(gtx layout.Context) {
 	}
 	if p := u.appearance.Picture; p != nil {
 		if r := cv.dim.update(gtx); r.changed || r.released {
-			p.Dim = int(r.value*maxDim + 0.5)
+			// The slider is the brightness, the dim the other way.
+			p.Dim = maxDim - int(r.value*maxDim+0.5)
+			if r.released {
+				c.themeChanged(true)
+			}
+		}
+		if r := cv.opacity.update(gtx); r.changed || r.released {
+			p.Opacity = max(int(r.value*100+0.5), 1)
 			if r.released {
 				c.themeChanged(true)
 			}
@@ -242,8 +249,12 @@ func (c *chatView) customizeRows() []layout.Widget {
 			}
 			return layout.Inset{Top: unit.Dp(12)}.Layout(gtx, stacked(
 				func(gtx layout.Context) layout.Dimensions {
-					v := float32(p.Dim) / maxDim
-					return c.sliderRow(gtx, &cv.dim, "Dim", v, fmt.Sprintf("%d%%", p.Dim))
+					v := float32(maxDim-p.Dim) / maxDim
+					return c.sliderRow(gtx, &cv.dim, "Brightness", v, fmt.Sprintf("%d%%", int(v*100+0.5)))
+				},
+				func(gtx layout.Context) layout.Dimensions {
+					o := p.opacity()
+					return c.sliderRow(gtx, &cv.opacity, "Panel Opacity", float32(o)/100, fmt.Sprintf("%d%%", o))
 				},
 				func(gtx layout.Context) layout.Dimensions {
 					v := float32(p.Blur) / maxBlur
@@ -253,7 +264,7 @@ func (c *chatView) customizeRows() []layout.Widget {
 					}
 					return c.sliderRow(gtx, &cv.blur, "Blur", v, txt)
 				},
-				settingsText(th, "Text stays readable: a bright picture is darkened more than chosen if it has to be."),
+				settingsText(th, "Brightness is the picture's; Panel Opacity is how much the columns cover it."),
 			))
 		},
 		func(gtx layout.Context) layout.Dimensions { return settingsDivider(gtx, 16) },
@@ -413,6 +424,7 @@ func (c *chatView) layoutLayoutDiagram(gtx layout.Context) layout.Dimensions {
 	}
 	fill := func(rect image.Rectangle, col colorT, alpha float64) {
 		if shown {
+			alpha = min(alpha*float64(c.u.appearance.Picture.opacity())/defaultOpacity, 1)
 			col = withAlpha(col, uint8(alpha*255+0.5))
 		}
 		paint.FillShape(gtx.Ops, col, clip.Rect(rect).Op())

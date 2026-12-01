@@ -3,6 +3,9 @@ package gui
 import (
 	"fmt"
 	"image"
+	"math"
+
+	"gioui.org/f32"
 
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
@@ -14,10 +17,28 @@ import (
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconPin = mustIcon(icons.ActionBookmark)
+// pinGlyph is a pushpin, leaning as Discord's, drawn in px.
+func pinGlyph(gtx layout.Context, fg, _ colorT, px int) {
+	k := float32(px) / 24
+	defer op.Affine(f32.Affine2D{}.Rotate(f32.Pt(12*k, 12*k), math.Pi/4)).Push(gtx.Ops).Pop()
+	shape := func(pts ...f32.Point) {
+		var p clip.Path
+		p.Begin(gtx.Ops)
+		p.MoveTo(pts[0].Mul(k))
+		for _, q := range pts[1:] {
+			p.LineTo(q.Mul(k))
+		}
+		p.Close()
+		paint.FillShape(gtx.Ops, fg, clip.Outline{Path: p.End()}.Op())
+	}
+	// The cap, the body narrowing up to it, the collar and the needle.
+	shape(f32.Pt(7.5, 2), f32.Pt(16.5, 2), f32.Pt(16.5, 4.5), f32.Pt(7.5, 4.5))
+	shape(f32.Pt(9, 4.5), f32.Pt(15, 4.5), f32.Pt(16, 12), f32.Pt(8, 12))
+	shape(f32.Pt(5, 12), f32.Pt(19, 12), f32.Pt(19, 14.5), f32.Pt(5, 14.5))
+	shape(f32.Pt(11.2, 14.5), f32.Pt(12.8, 14.5), f32.Pt(12.4, 22.5), f32.Pt(11.6, 22.5))
+}
 
 // permissionPinMessages is Pin Messages, which Discord split from Manage
 // Messages.
@@ -124,7 +145,8 @@ func (c *chatView) layoutPinsButton(gtx layout.Context) layout.Dimensions {
 	if p.open {
 		col = colorHeader
 	}
-	return iconButton(gtx, &p.btn, iconPin, col, colorHeader)
+	_ = col
+	return glyphButton(gtx, &p.btn, p.open, pinGlyph, colorChat)
 }
 
 // layoutPins draws the pinned messages under the header, at the right.
@@ -192,7 +214,11 @@ func (c *chatView) layoutPinsPopup(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(12), Top: unit.Dp(12), Bottom: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconPin, 22, colorHeader) }),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						px := gtx.Dp(22)
+						pinGlyph(gtx, colorHeader, colorMenu, px)
+						return layout.Dimensions{Size: image.Pt(px, px)}
+					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 					layout.Flexed(1, oneLine(bold(label(th, 18, colorHeader, "Pinned Messages"))).Layout),
 				)

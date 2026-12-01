@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -39,7 +40,9 @@ func TestRenderDemo(t *testing.T) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	const w, h = 1100, 680
+	w, h := 1100, 680
+	// LINKCORD_RENDER_SIZE is the window's size, as 800x600.
+	fmt.Sscanf(os.Getenv("LINKCORD_RENDER_SIZE"), "%dx%d", &w, &h)
 	u := &ui{win: new(app.Window), th: newTheme(), focused: true}
 	// LINKCORD_RENDER_APPEARANCE is an appearance.json to draw with, such
 	// as one with a background picture and the bars moved.

@@ -145,6 +145,18 @@ type SendMessageData struct {
 
 	// Flags specifies the message flags to set (only `SuppressEmbeds` and `SuppressNotifications` can be set).
 	Flags discord.MessageFlags `json:"flags"`
+
+	// Attachments are files uploaded beforehand to Discord's storage, as
+	// its client does for each file, in place of Files. (Added by Linkcord.)
+	Attachments []UploadedAttachment `json:"attachments,omitempty"`
+}
+
+// UploadedAttachment is a file put in Discord's storage at the upload URL
+// it gave, named UploadedFilename there. (Added by Linkcord.)
+type UploadedAttachment struct {
+	ID               string `json:"id"`
+	Filename         string `json:"filename"`
+	UploadedFilename string `json:"uploaded_filename"`
 }
 
 // NeedsMultipart returns true if the SendMessageData has files.
@@ -180,7 +192,7 @@ func (c *Client) SendMessageComplex(
 	// A forward carries the message it points to and nothing of its own.
 	// (Added by Linkcord.)
 	forward := data.Reference != nil && data.Reference.Type == discord.MessageReferenceTypeForward
-	if data.Content == "" && len(data.Embeds) == 0 && len(data.Files) == 0 && len(data.Components) == 0 && !forward {
+	if data.Content == "" && len(data.Embeds) == 0 && len(data.Files) == 0 && len(data.Attachments) == 0 && len(data.Components) == 0 && !forward {
 		return nil, ErrEmptyMessage
 	}
 
