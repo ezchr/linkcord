@@ -69,6 +69,10 @@ type mentionItem struct {
 	role      bool
 	// markup is what is sent in place of @name: <@id>, <@&id> or @everyone.
 	markup string
+	// cmd is the slash command of a line of the commands list, and icon
+	// its app's picture.
+	cmd  *cmdEntry
+	icon string
 }
 
 // composerState is the box to write messages, with its attachments, its
@@ -105,6 +109,10 @@ type composerState struct {
 	dismissed string
 	// mentions maps the @name put in the box to what is sent for it.
 	mentions map[string]string
+	// cmd is the slash command picked from the list, sent as such.
+	cmd *cmdEntry
+	// commands is whether the list shows slash commands, not mentions.
+	commands bool
 
 	emoji *emojiPicker
 	// pasted receives the text of the clipboard pasted in the box.
@@ -324,6 +332,9 @@ func (c *chatView) updateComposer(gtx layout.Context) {
 			case key.NameEscape:
 				cs.mentionOn = false
 				cs.dismissed = fmt.Sprint(cs.mentionStart, cs.mentionQuery)
+				if cs.commands {
+					cs.dismissed = "/" + cs.mentionQuery
+				}
 			}
 		}
 		for i := range cs.mentionClicks {
@@ -406,6 +417,27 @@ func (c *chatView) updateMentions() {
 	text := []rune(c.composer.Text())
 	_, caret := c.composer.Selection()
 	caret = min(caret, len(text))
+	// A / at the start, before any space: the slash commands, as Discord's
+	// list of them.
+	if len(text) > 0 && text[0] == '/' && c.selChannel != nil && !slices.ContainsFunc(text[:caret], unicode.IsSpace) {
+		query := string(text[1:caret])
+		if cs.mentionOn && cs.commands && cs.mentionQuery == query {
+			return
+		}
+		if cs.dismissed == "/"+query {
+			return
+		}
+		cs.dismissed = ""
+		cs.mentionOn, cs.commands, cs.mentionStart, cs.mentionQuery, cs.mentionSel = true, true, 0, query, 0
+		c.rebuildMentions()
+		return
+	}
+	if cs.commands {
+		cs.commands, cs.mentionOn = false, false
+	}
+	if cs.cmd != nil && !strings.HasPrefix(string(text), "/"+cs.cmd.name()) {
+		cs.cmd = nil
+	}
 	i := caret - 1
 	for i >= 0 && !unicode.IsSpace(text[i]) && text[i] != '@' {
 		i--
@@ -435,6 +467,14 @@ func (c *chatView) updateMentions() {
 func (c *chatView) rebuildMentions() {
 	cs := &c.comp
 	if !cs.mentionOn {
+		return
+	}
+	if cs.commands {
+		cs.mentionItems = c.commandItems(cs.mentionQuery)
+		cs.mentionSel = min(cs.mentionSel, max(len(cs.mentionItems)-1, 0))
+		if len(cs.mentionClicks) < len(cs.mentionItems) {
+			cs.mentionClicks = make([]widget.Clickable, len(cs.mentionItems))
+		}
 		return
 	}
 	q := strings.ToLower(cs.mentionQuery)
@@ -537,6 +577,10 @@ func (c *chatView) rebuildMentions() {
 
 // pickMention puts the mention in place of the @ being typed.
 func (c *chatView) pickMention(it mentionItem) {
+	if it.cmd != nil {
+		c.pickCommand(it.cmd)
+		return
+	}
 	cs := &c.comp
 	text := []rune(c.composer.Text())
 	_, caret := c.composer.Selection()
@@ -803,6 +847,12 @@ func (c *chatView) layoutMentions(gtx layout.Context) layout.Dimensions {
 			if cs.mentionQuery != "" {
 				title += " MATCHING @" + strings.ToUpper(cs.mentionQuery)
 			}
+			if cs.commands {
+				title = "COMMANDS"
+				if cs.mentionQuery != "" {
+					title = "COMMANDS MATCHING /" + strings.ToUpper(cs.mentionQuery)
+				}
+			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: unit.Dp(8), Bottom: unit.Dp(6), Top: unit.Dp(2)}.Layout(gtx, oneLine(bold(label(th, 11, colorMuted, title))).Layout)
@@ -815,6 +865,9 @@ func (c *chatView) layoutMentions(gtx layout.Context) layout.Dimensions {
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 									if it.user != nil {
 										return c.u.picture(gtx, c.authorAvatarURL(c.selChannel.GuildID, *it.user), 24, colorFor(uint64(it.user.ID)), it.name, -1)
+									}
+									if it.cmd != nil {
+										return c.u.picture(gtx, it.icon, 24, colorFor(uint64(it.cmd.app.ID)), it.cmd.app.Name, -1)
 									}
 									gtx.Constraints.Min.X = gtx.Dp(24)
 									return label(th, 18, it.color, "@").Layout(gtx)
@@ -850,6 +903,11 @@ func (c *chatView) send() {
 		if text == "" && len(cs.files) == 0 {
 			return
 		}
+	}
+	// A slash command runs as one, as Discord's box does.
+	if e, rest, ok := c.typedCommand(text); ok && len(cs.files) == 0 {
+		c.sendCommand(e, rest)
+		return
 	}
 	content := c.withMarkup(text)
 	// Audio files trimmed go as the part kept.

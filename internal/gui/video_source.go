@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const maxVideoDownload = 256 << 20
+const maxVideoDownload = 1 << 30
 
 // mediaExecutable supports portable releases with tools beside linkcord.exe
 // and development machines with FFmpeg installed on PATH.
@@ -68,7 +68,7 @@ func downloadVideo(ctx context.Context, client *http.Client, raw string) (string
 		return "", errors.New("video download was interrupted")
 	}
 	if n > maxVideoDownload {
-		return "", errors.New("video exceeds the 256 MiB playback download limit")
+		return "", errors.New("video is over 1 GB, too big to play here")
 	}
 	if n == 0 {
 		return "", errors.New("video file is empty")
@@ -106,7 +106,7 @@ func requestVideo(ctx context.Context, client *http.Client, raw string) (*http.R
 		return fail(fmt.Errorf("video server returned HTTP %d", resp.StatusCode))
 	}
 	if resp.ContentLength > maxVideoDownload {
-		return fail(errors.New("video exceeds the 256 MiB playback download limit"))
+		return fail(errors.New("video is over 1 GB, too big to play here"))
 	}
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	if strings.HasPrefix(contentType, "text/") || strings.Contains(contentType, "application/json") {

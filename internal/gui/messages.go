@@ -844,11 +844,24 @@ func (c *chatView) layoutAttachment(gtx layout.Context, a discord.Attachment) la
 	}
 	th := c.u.th
 	cl := c.linkClick(string(a.URL))
+	// A text file opens to read in Linkcord; its download button saves it.
+	text := isTextAttachment(a)
+	dl := c.linkClick("dl:" + string(a.URL))
 	if cl.Clicked(gtx) {
+		if text {
+			c.openTextViewer(string(a.URL), a.Filename)
+		} else {
+			c.saveFile(string(a.URL), a.Filename)
+		}
+	}
+	if dl.Clicked(gtx) {
 		c.saveFile(string(a.URL), a.Filename)
 	}
 	// What a click does, and how far a download is.
 	status := formatSize(a.Size) + " · click to download"
+	if text {
+		status = formatSize(a.Size) + " · click to read"
+	}
 	statusColor := colorMuted
 	if d := c.downloads[string(a.URL)]; d != nil {
 		got, total, _, err, done := d.state()
@@ -891,6 +904,9 @@ func (c *chatView) layoutAttachment(gtx layout.Context, a discord.Attachment) la
 									}
 								}
 								return layout.Inset{Left: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									if text {
+										return iconButton(gtx, dl, ic, colorText, colorHeader)
+									}
 									return icon(gtx, ic, 22, colorText)
 								})
 							})

@@ -95,7 +95,7 @@ func (s *videoStream) download(ctx context.Context, resp *http.Response, file *o
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			if s.have+int64(n) > maxVideoDownload {
-				err = errors.New("video exceeds the 256 MiB playback download limit")
+				err = errors.New("video is over 1 GB, too big to play here")
 				break
 			}
 			if _, err = file.Write(buf[:n]); err != nil {

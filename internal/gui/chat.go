@@ -143,6 +143,10 @@ type chatView struct {
 	// stream whose card shows while its streamer is hovered.
 	previews map[string]*streamPreview
 	live     liveHover
+	// textView is the text file open to read, if any.
+	textView *textViewer
+	// cmdIndexes are the slash commands of each server and conversation.
+	cmdIndexes map[string]*cmdIndex
 	// previewPx is how wide stream previews are shown, to load them ahead
 	// at that size.
 	previewPx int
@@ -1734,6 +1738,7 @@ func (c *chatView) layoutOverlays(gtx layout.Context) {
 	c.layoutPins(gtx)
 	c.layoutClips(gtx)
 	c.layoutLiveHover(gtx)
+	c.layoutTextViewer(gtx)
 	c.preloadPicker(gtx)
 	// What the popped-out call opened shows in its window.
 	if !c.u.popped() || !c.u.popout.overlay {
