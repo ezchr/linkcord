@@ -116,7 +116,10 @@ func (m *media) reportBlocks(b []byte, count int, video uint32) {
 		switch {
 		case lost > 0.10:
 			rate = int64(float64(rate) * (1 - 0.5*lost))
-		case lost < 0.02:
+		case lost < 0.005:
+			// Up only with next to no loss: at up to 2%, the bitrate kept
+			// climbing to where the connection lost more, and the stream
+			// froze and went on.
 			rate = rate * 105 / 100
 		}
 		m.rate.Store(min(max(rate, minRate), 1000))

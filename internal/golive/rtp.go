@@ -47,6 +47,9 @@ type media struct {
 	// resent and resendMissed count the packets resent for NACKs, and
 	// those asked for that could not be.
 	resent, resendMissed int
+	// paceBps is the bitrate the encoder aims at, which a frame's packets
+	// are spread to.
+	paceBps atomic.Int64
 	rtxSeq               uint16
 	history              [1024]sentPacket
 	packets              uint32
@@ -181,6 +184,14 @@ func (m *media) rtcpSummary() string {
 	return strings.Join(parts, " ")
 }
 
+// resentCounts is how many packets were resent for viewers' NACKs, and how
+// many asked for were too old to.
+func (m *media) resentCounts() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return fmt.Sprintf("%d/%d missed", m.resent, m.resendMissed)
+}
+
 func (m *media) packetCount() uint32 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -207,7 +218,13 @@ func (m *media) sendFrame(frame []byte, ts uint32) error {
 	nals := splitNALs(frame)
 	header := make([]byte, 12, 12+4)
 	payload := make([]byte, 0, mtu+8)
-	sent := 0
+	// The packets go out at twice the bitrate aimed at, not all at once: a
+	// keyframe's burst overflowed the buffers on the way, the packets lost
+	// froze the viewers until another keyframe. Between them the lock is
+	// let go, for resends asked for to go out at once.
+	pace := max(m.paceBps.Load()*2, 2_000_000)
+	start := time.Now()
+	var bits int64
 	send := func(last bool, p []byte) error {
 		header = header[:12]
 		header[0] = 0x80 // version 2
@@ -230,10 +247,11 @@ func (m *media) sendFrame(frame []byte, ts uint32) error {
 		}
 		m.packets++
 		m.octets += uint32(len(p))
-		// A breath every few packets, so that a keyframe does not flood the
-		// buffers on the way.
-		if sent++; sent%16 == 0 {
-			time.Sleep(time.Millisecond)
+		bits += int64(len(pkt)) * 8
+		if ahead := time.Duration(bits*int64(time.Second)/pace) - time.Since(start); ahead > 2*time.Millisecond {
+			m.mu.Unlock()
+			time.Sleep(ahead)
+			m.mu.Lock()
 		}
 		return nil
 	}

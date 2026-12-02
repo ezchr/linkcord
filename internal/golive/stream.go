@@ -638,7 +638,7 @@ func (s *Stream) loop(capt *capturer) {
 				"size", fmt.Sprintf("%dx%d", ow, oh),
 				"dave_ready", dst.Ready, "dave_epoch", dst.EpochID, "dave_version", dst.ProtocolVersion,
 				"passthrough", ds.PassthroughFrames, "encrypt_failures", ds.EncryptFailures,
-				"rtcp_in", s.m().rtcpSummary(), "packets", s.m().packetCount())
+				"rtcp_in", s.m().rtcpSummary(), "packets", s.m().packetCount(), "resent", s.m().resentCounts())
 			empty, grabs, grabTime, convertTime = 0, 0, 0, 0
 			continue
 		case next := <-s.source:
@@ -878,6 +878,7 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 			if want := s.m().targetBitrate(s.p.Quality.bitrate(job.w, job.h)); want != rateNow {
 				if rateNow == 0 || abs(want-rateNow)*20 > rateNow {
 					enc.setBitrate(want)
+					s.m().paceBps.Store(int64(want))
 					if rateNow != 0 {
 						s.log.Info("stream bitrate", "bps", want)
 					}
