@@ -213,6 +213,11 @@ func menuIcon(ic *widget.Icon, col colorT) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 18, col) }
 }
 
+// dcMenuIcon is one of Discord's icons at the left of a menu item.
+func dcMenuIcon(ic *svgIcon, col colorT) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions { return ic.Layout(gtx, 18, col) }
+}
+
 // guildMenuItems are the server menu's lines, on the page shown.
 func (c *chatView) guildMenuItems() []menuItem {
 	gm := &c.gmenu
@@ -240,7 +245,7 @@ func (c *chatView) guildMenuItems() []menuItem {
 
 	perms := c.guildPerms(guildID)
 	items := []menuItem{
-		{text: "Server Boost", lead: menuIcon(iconMenuBoost, colorBoost), act: func() {
+		{text: "Server Boost", lead: dcMenuIcon(dcIconBoost, colorText), act: func() {
 			c.selectGuildIfNot(guildID)
 			c.openGuildInfo(boostsRowID)
 		}},
@@ -253,30 +258,30 @@ func (c *chatView) guildMenuItems() []menuItem {
 	}
 	items = append(items, menuItem{sep: true})
 	if ch, ok := c.inviteChannel(guildID); ok {
-		items = append(items, menuItem{text: "Invite to Server", col: colorAccent, lead: menuIcon(iconMenuInvite, colorAccent), act: func() { c.copyInvite(ch) }})
+		items = append(items, menuItem{text: "Invite to Server", lead: dcMenuIcon(dcIconInvitePeople, colorText), act: func() { c.copyInvite(ch) }})
 	}
 	if perms.Has(discord.PermissionManageGuild) || perms.Has(discord.PermissionManageRoles) || perms.Has(discord.PermissionBanMembers) {
-		items = append(items, menuItem{text: "Server Settings", lead: menuIcon(iconMenuSettings, colorText), act: func() { c.openGuildSettings(guildID) }})
+		items = append(items, menuItem{text: "Server Settings", lead: dcMenuIcon(dcIconServerSettings, colorText), act: func() { c.openGuildSettings(guildID) }})
 	}
 	if perms.Has(discord.PermissionManageChannels) {
 		items = append(items,
-			menuItem{text: "Create Channel", lead: menuIcon(iconMenuChannel, colorText), act: func() { c.openCreateChannel(guildID, false) }},
-			menuItem{text: "Create Category", lead: menuIcon(iconMenuCategory, colorText), act: func() { c.openCreateChannel(guildID, true) }},
+			menuItem{text: "Create a Channel", lead: dcMenuIcon(dcIconCreateChannelCircle, colorText), act: func() { c.openCreateChannel(guildID, false) }},
+			menuItem{text: "Create Category", lead: dcMenuIcon(dcIconCreateCategory, colorText), act: func() { c.openCreateChannel(guildID, true) }},
 		)
 	}
 	items = append(items,
 		menuItem{text: "Active Threads", sub: true, lead: menuIcon(iconMenuThreads, colorText), act: page(guildMenuThreads)},
 		menuItem{sep: true},
-		menuItem{text: "Notification Settings", sub: true, lead: menuIcon(iconMenuNotify, colorText), act: page(guildMenuNotify)},
-		menuItem{text: "Privacy Settings", sub: true, lead: menuIcon(iconMenuPrivacy, colorText), act: func() {
+		menuItem{text: "Notification Settings", sub: true, lead: dcMenuIcon(dcIconNotifications, colorText), act: page(guildMenuNotify)},
+		menuItem{text: "Privacy Settings", sub: true, lead: dcMenuIcon(dcIconPrivacy, colorText), act: func() {
 			if !c.settings.acct.loaded {
 				c.loadAccount()
 			}
 			page(guildMenuPrivacy)()
 		}},
 		menuItem{sep: true},
-		menuItem{text: "Edit Server Profile", lead: menuIcon(iconMenuEdit, colorText), act: func() { c.openServerProfile(guildID) }},
-		menuItem{text: "Hide Muted Channels", check: checked(c.u.app.hidesMuted(guildID)), lead: menuIcon(iconMenuHide, colorText), act: func() {
+		menuItem{text: "Edit Server Profile", lead: dcMenuIcon(dcIconEditProfile, colorText), act: func() { c.openServerProfile(guildID) }},
+		menuItem{text: "Hide Muted Channels", check: checked(c.u.app.hidesMuted(guildID)), lead: dcMenuIcon(dcIconHideMuted, colorText), act: func() {
 			c.u.app.setHideMuted(guildID, !c.u.app.hidesMuted(guildID))
 			c.u.saveAppSettings()
 			c.rebuildRows()
@@ -284,7 +289,7 @@ func (c *chatView) guildMenuItems() []menuItem {
 		}},
 	)
 	if g.OwnerID != c.me.ID {
-		items = append(items, menuItem{sep: true}, menuItem{text: "Leave Server", col: colorRed, lead: menuIcon(iconMenuLeave, colorRed), act: func() { c.askLeaveGuild(guildID, g.Name) }})
+		items = append(items, menuItem{sep: true}, menuItem{text: "Leave Server", col: colorRed, lead: dcMenuIcon(dcIconLeave, colorRed), act: func() { c.askLeaveGuild(guildID, g.Name) }})
 	}
 	items = append(items, menuItem{sep: true}, menuItem{text: "Copy Server ID", lead: menuIcon(iconCopy, colorText), act: func() { c.copyText = guildID.String() }})
 	return items
