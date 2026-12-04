@@ -3,6 +3,7 @@ package gui
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"gioui.org/layout"
@@ -213,7 +214,7 @@ func (c *chatView) channelMenuItems() []menuItem {
 			if voice {
 				invite = "Invite to Voice Chat"
 			}
-			items = append(items, menuItem{text: invite, col: colorAccent, act: func() { c.copyInvite(ch.ID) }})
+			items = append(items, menuItem{text: invite, act: func() { c.copyInvite(ch.ID) }})
 		}
 		pinned := slices.Contains(c.u.app.PinnedChannels, ch.ID)
 		pinText := "Pin Channel to Top"
@@ -237,8 +238,10 @@ func (c *chatView) channelMenuItems() []menuItem {
 	}
 	if voice {
 		items = append(items, menuItem{sep: true}, menuItem{text: "Open Chat", act: func() { c.selectChannel(ch) }})
-		if c.voiceStatuses[ch.ID] != "" && (manage || perms.Has(discord.Permissions(1)<<48)) {
-			items = append(items, menuItem{text: "Clear Channel Status", act: func() { c.clearVoiceStatus(ch.ID) }})
+		// Setting what the channel is about, as Discord's menu does; an
+		// empty status clears it.
+		if manage || perms.Has(discord.Permissions(1)<<48) {
+			items = append(items, menuItem{text: "Set Channel Status", act: func() { c.promptVoiceStatus(ch) }})
 		}
 		hidden := slices.Contains(c.u.app.HiddenVoiceNames, ch.ID)
 		items = append(items, menuItem{key: "hide", text: "Hide Names", check: checked(hidden), act: func() {
@@ -261,7 +264,12 @@ func (c *chatView) channelMenuItems() []menuItem {
 		items = append(items, menuItem{key: "mute", text: "Mute " + kindName(ch), sub: true, act: page(chanMenuMute)})
 	}
 	if !voice {
-		items = append(items, menuItem{key: "notify", text: "Notification Settings", sub: true, act: page(chanMenuNotify)})
+		// With the level chosen under it, as Discord's.
+		levels := map[gateway.UserNotification]string{
+			gateway.GuildDefaults: "Use Category Default", gateway.AllNotifications: "All Messages",
+			gateway.OnlyMentions: "Only @mentions", gateway.NoNotifications: "Nothing",
+		}
+		items = append(items, menuItem{key: "notify", text: "Notification Settings", hint: levels[c.channelOverride(ch.ID).Notifications], sub: true, act: page(chanMenuNotify)})
 	}
 	if manage && !category {
 		items = append(items, menuItem{sep: true}, menuItem{key: "move", text: "Move To…", sub: true, act: page(chanMenuMove)})
@@ -377,16 +385,25 @@ func (c *chatView) duplicateChannel(ch discord.Channel) {
 	}()
 }
 
-// clearVoiceStatus takes away what the voice channel says it is about.
-func (c *chatView) clearVoiceStatus(id discord.ChannelID) {
-	c.setVoiceStatus(id, "")
+// promptVoiceStatus asks what the voice channel is about, and sets it.
+func (c *chatView) promptVoiceStatus(ch discord.Channel) {
+	c.prompt("Set Channel Status", "Save", false,
+		[]string{"Leave it empty to clear it."},
+		[]*modalField{promptField("Channel Status", c.voiceStatuses[ch.ID], "What's happening in "+ch.Name+"?", 500, false)},
+		func(v []string) { c.putVoiceStatus(ch.ID, strings.TrimSpace(v[0])) })
+}
+
+// putVoiceStatus sets what the voice channel says it is about, or clears it
+// when status is empty.
+func (c *chatView) putVoiceStatus(id discord.ChannelID, status string) {
+	c.setVoiceStatus(id, status)
 	if c.demo {
 		return
 	}
 	go func() {
-		err := c.st.Client.FastRequest("PUT", api.EndpointChannels+id.String()+"/voice-status", httputil.WithJSONBody(map[string]any{"status": ""}))
+		err := c.st.Client.FastRequest("PUT", api.EndpointChannels+id.String()+"/voice-status", httputil.WithJSONBody(map[string]any{"status": status}))
 		if err != nil {
-			c.u.post(func() { c.u.voiceFailed("Could not clear the channel's status", err) })
+			c.u.post(func() { c.u.voiceFailed("Could not change the channel's status", err) })
 		}
 	}()
 }

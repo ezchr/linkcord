@@ -57,6 +57,9 @@ type menuItem struct {
 	// w lays out the item in place of its text, as for a slider; it is not
 	// clickable.
 	w layout.Widget
+	// hint is a line of small text under the item's, as Discord's "Only you
+	// can see this" under Add Note.
+	hint string
 }
 
 // menuState is a menu open at the pointer, over everything else.
@@ -227,7 +230,21 @@ func (c *chatView) menuItemRow(gtx layout.Context, it menuItem, col colorT, hove
 				}
 				return layout.Inset{Right: unit.Dp(8)}.Layout(gtx, it.lead)
 			}),
-			layout.Flexed(1, oneLine(label(th, 14, col, it.text)).Layout),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				// In gg sans' medium, as Discord's menus.
+				text := oneLine(medium(label(th, 14, col, it.text)))
+				if it.hint == "" {
+					return text.Layout(gtx)
+				}
+				hint := colorMuted
+				if hovered {
+					hint = withAlpha(colorHeader, 0xc0)
+				}
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(text.Layout),
+					layout.Rigid(oneLine(label(th, 12, hint, it.hint)).Layout),
+				)
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				switch {
 				case it.sub:

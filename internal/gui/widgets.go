@@ -73,6 +73,12 @@ func label(th *material.Theme, size unit.Sp, c color.NRGBA, txt string) material
 	return l
 }
 
+// medium is gg sans' medium weight, as Discord's menus and buttons.
+func medium(l material.LabelStyle) material.LabelStyle {
+	l.Font.Weight = font.Medium
+	return l
+}
+
 // bold is semibold, as Discord's names and titles are in gg sans.
 func bold(l material.LabelStyle) material.LabelStyle {
 	l.Font.Weight = font.SemiBold

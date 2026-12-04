@@ -88,6 +88,30 @@ func (s *slider) layout(gtx layout.Context, width unit.Dp, value float32) layout
 	return layout.Dimensions{Size: image.Pt(w, h)}
 }
 
+// layoutBrand draws the slider as Discord's in menus: a track filled in the
+// accent up to value, with a white knob always shown.
+func (s *slider) layoutBrand(gtx layout.Context, value float32) layout.Dimensions {
+	if s.dragging {
+		value = s.value
+	}
+	w := gtx.Constraints.Max.X
+	h := gtx.Dp(20)
+	knob := gtx.Dp(8)
+	track := w - 2*knob
+	s.width = track
+	s.hover.Update(gtx.Source)
+	mid := h / 2
+	th := gtx.Dp(4)
+	x := knob + int(value*float32(track))
+	bar := image.Rect(knob, mid-th/2, knob+track, mid-th/2+th)
+	paint.FillShape(gtx.Ops, withAlpha(colorHeader, 0x30), clip.UniformRRect(bar, th/2).Op(gtx.Ops))
+	fill := image.Rect(knob, bar.Min.Y, x, bar.Max.Y)
+	paint.FillShape(gtx.Ops, colorAccent, clip.UniformRRect(fill, th/2).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, colorHeader, clip.Ellipse(image.Rect(x-knob, mid-knob, x+knob, mid+knob)).Op(gtx.Ops))
+	s.input(gtx, knob, track, h)
+	return layout.Dimensions{Size: image.Pt(w, h)}
+}
+
 // input has the slider take the pointer over a track track wide, which
 // starts thumb from its left, and h high.
 func (s *slider) input(gtx layout.Context, thumb, track, h int) {

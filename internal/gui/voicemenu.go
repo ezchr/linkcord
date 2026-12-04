@@ -181,21 +181,31 @@ func (c *chatView) userMenuItems() []menuItem {
 		}
 	}
 
+	// In Discord's order: the person, their volume, what to hear of them
+	// with what they are to the user, the server's, then moderation.
 	items := []menuItem{{text: "Profile", act: func() { c.openProfile(um.user, guildID) }}}
+	// voiceGroup is whether the group of muting them was listed, which the
+	// friend and block items join, as on Discord.
+	voiceGroup := false
 	if !self {
 		noteText := "Add Note"
 		if c.note(id) != "" {
 			noteText = "Edit Note"
 		}
+		if c.selChannel != nil {
+			items = append(items, menuItem{text: "Mention", act: func() { c.mentionUser(guildID, id) }})
+		}
 		items = append(items,
-			menuItem{text: "Message", act: func() { c.openDM(id) }},
-			menuItem{text: "Call", act: func() { c.startCall(id) }},
-			menuItem{text: noteText, act: func() { c.promptNote(um.user) }},
+			menuItem{text: "Send Message", act: func() { c.openDM(id) }},
+			menuItem{text: "Start a Call", act: func() { c.startCall(id) }},
+			menuItem{text: noteText, hint: "Only you can see this", act: func() { c.promptNote(um.user) }},
 		)
 		if um.channel.IsValid() {
+			voiceGroup = true
 			items = append(items,
 				menuItem{sep: true},
 				menuItem{w: c.layoutVolumeItem},
+				menuItem{sep: true},
 				menuItem{text: "Mute", check: checked(u.voiceSettings().Muted[id]), act: stay(func() { u.toggleLocalMute(id) })},
 				menuItem{text: "Mute Soundboard", check: checked(slices.Contains(u.app.SoundboardMuted, id)), act: stay(func() {
 					a := &u.app
@@ -257,7 +267,9 @@ func (c *chatView) userMenuItems() []menuItem {
 		}
 	}
 	if len(social) > 0 {
-		items = append(items, menuItem{sep: true})
+		if !voiceGroup {
+			items = append(items, menuItem{sep: true})
+		}
 		items = append(items, social...)
 	}
 
@@ -361,18 +373,41 @@ func (c *chatView) layoutVolumeItem(gtx layout.Context) layout.Dimensions {
 		}
 	}
 	vol := c.u.userVolume(id)
+	// As Discord's: the name, then the slider in the accent with its knob;
+	// how loud, in numbers, only while it is moved.
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, label(th, 14, colorText, "User Volume").Layout),
-				layout.Rigid(label(th, 12, colorMuted, fmt.Sprintf("%d%%", int(vol*100+0.5))).Layout),
+				layout.Flexed(1, medium(label(th, 14, colorText, "User Volume")).Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !um.volume.dragging {
+						return layout.Dimensions{}
+					}
+					return label(th, 12, colorMuted, fmt.Sprintf("%d%%", int(vol*100+0.5))).Layout(gtx)
+				}),
 			)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return um.volume.layout(gtx, 0, vol/2)
+			return um.volume.layoutBrand(gtx, vol/2)
 		}),
 	)
+}
+
+// mentionUser puts an @mention of the user in the box to write, as
+// Discord's Mention does.
+func (c *chatView) mentionUser(guildID discord.GuildID, id discord.UserID) {
+	cs := &c.comp
+	shown := "@" + c.memberName(guildID, id, nil)
+	if cs.mentions == nil {
+		cs.mentions = make(map[string]string)
+	}
+	cs.mentions[shown] = "<@" + id.String() + ">"
+	if c.call.open {
+		// The chat is behind the call: back to it, to write.
+		c.closeCall()
+	}
+	c.insertText(shown + " ")
 }
 
 // layoutStreamVolumeItem is the slider of how loud the stream watched of
@@ -869,16 +904,22 @@ func (c *chatView) layoutSoundboardVolumeItem(gtx layout.Context) layout.Dimensi
 		}
 	}
 	vol := c.u.soundboardVolume(id)
+	// As the user's volume above it.
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, label(th, 14, colorText, "Soundboard Volume").Layout),
-				layout.Rigid(label(th, 12, colorMuted, fmt.Sprintf("%d%%", int(vol*100+0.5))).Layout),
+				layout.Flexed(1, medium(label(th, 14, colorText, "Soundboard Volume")).Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !um.soundboard.dragging {
+						return layout.Dimensions{}
+					}
+					return label(th, 12, colorMuted, fmt.Sprintf("%d%%", int(vol*100+0.5))).Layout(gtx)
+				}),
 			)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return um.soundboard.layout(gtx, 0, vol/2)
+			return um.soundboard.layoutBrand(gtx, vol/2)
 		}),
 	)
 }
