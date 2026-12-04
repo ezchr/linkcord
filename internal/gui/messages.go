@@ -706,13 +706,8 @@ func (c *chatView) selectable(id discord.MessageID) *widget.Selectable {
 // server tag, and the start of the message, which brightens under the
 // pointer. replySpine joins it to the avatar below.
 func (c *chatView) layoutReply(gtx layout.Context, ref discord.Message, hovered bool) layout.Dimensions {
-	th := c.u.th
 	guildID := c.selChannel.GuildID
 	name := c.memberName(guildID, ref.Author.ID, nil)
-	snippet := strings.ReplaceAll(c.renderContent(ref), "\n", " ")
-	if snippet == "" && len(ref.Attachments) > 0 {
-		snippet = "Click to see attachment"
-	}
 	look := c.memberRoleLook(guildID, ref.Author.ID)
 	nameColor := colorHeader
 	if look.colored() {
@@ -725,29 +720,44 @@ func (c *chatView) layoutReply(gtx layout.Context, ref discord.Message, hovered 
 	if hovered {
 		textColor = colorHeader
 	}
+	// 18 high and 4 above the message, as Discord's: the 22 the avatar
+	// below is lowered by, so the line from it ends just above it.
 	return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return c.u.picture(gtx, c.authorAvatarURL(guildID, ref.Author), 16, colorFor(uint64(ref.Author.ID)), name, -1)
-			}),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return styledName(gtx, oneLine(bold(label(th, 14, nameColor, "@"+name))), ref.Author, look)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				pg := ref.Author.PrimaryGuild
-				if pg == nil || !pg.Enabled || pg.Tag == "" {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					defer paint.PushOpacity(gtx.Ops, 0.64).Pop()
-					return c.guildTagChip(gtx, pg.GuildID, pg.Badge, pg.Tag)
-				})
-			}),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-			layout.Flexed(1, oneLine(label(th, 14, textColor, snippet)).Layout),
-		)
+		return centerIn(gtx, 18, func(gtx layout.Context) layout.Dimensions {
+			return c.layoutReplyLine(gtx, ref, name, look, nameColor, textColor)
+		})
 	})
+}
+
+// layoutReplyLine is what the quote of a reply shows, in a line.
+func (c *chatView) layoutReplyLine(gtx layout.Context, ref discord.Message, name string, look roleLook, nameColor, textColor colorT) layout.Dimensions {
+	th := c.u.th
+	guildID := c.selChannel.GuildID
+	snippet := strings.ReplaceAll(c.renderContent(ref), "\n", " ")
+	if snippet == "" && len(ref.Attachments) > 0 {
+		snippet = "Click to see attachment"
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return c.u.picture(gtx, c.authorAvatarURL(guildID, ref.Author), 16, colorFor(uint64(ref.Author.ID)), name, -1)
+		}),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return styledName(gtx, oneLine(bold(label(th, 14, nameColor, "@"+name))), ref.Author, look)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			pg := ref.Author.PrimaryGuild
+			if pg == nil || !pg.Enabled || pg.Tag == "" {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				defer paint.PushOpacity(gtx.Ops, 0.64).Pop()
+				return c.guildTagChip(gtx, pg.GuildID, pg.Badge, pg.Tag)
+			})
+		}),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+		layout.Flexed(1, oneLine(label(th, 14, textColor, snippet)).Layout),
+	)
 }
 
 // replySpine draws the curved line that joins a reply's quote to the avatar

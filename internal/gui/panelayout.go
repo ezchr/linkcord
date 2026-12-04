@@ -418,6 +418,25 @@ func (c *chatView) layoutColumns(gtx layout.Context) {
 	case showMembers:
 		layoutPane(gtx, r.side, c.paneFill(colorSidebar, paneAlphaSidebar), c.layoutMembers)
 	}
+	// A thin line between the chat and the columns beside it, as Discord's.
+	edge := func(x int, col image.Rectangle) {
+		if col.Empty() {
+			return
+		}
+		paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Min: image.Pt(x, col.Min.Y), Max: image.Pt(x+1, col.Max.Y)}.Op())
+	}
+	if l.Channels == placeRight {
+		edge(r.channels.Min.X, r.channels)
+	} else {
+		edge(r.channels.Max.X-1, r.channels)
+	}
+	if searching || showMembers {
+		if l.Members == placeLeft {
+			edge(r.side.Max.X-1, r.side)
+		} else {
+			edge(r.side.Min.X, r.side)
+		}
+	}
 
 	// The edges to drag are between each column and the chat; the width
 	// is measured from the column's outer edge.

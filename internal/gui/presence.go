@@ -123,24 +123,44 @@ func activityLine(p *discord.Presence) string {
 
 // layoutActivityLine is the line under a name of what someone does: music
 // shows as a note and what plays, as on Discord, the rest as line says.
+//
+// As Discord's member list: the icon of what they do, "+1" for each more
+// thing, then what it is — the game, the song — or, with a custom status,
+// "•" and the status.
 func layoutActivityLine(gtx layout.Context, th *material.Theme, p *discord.Presence, line string) layout.Dimensions {
-	if customStatus(p) == "" && p != nil {
+	var acts []discord.Activity
+	if p != nil {
 		for _, a := range p.Activities {
-			if a.Type == discord.CustomActivity {
-				continue
+			if a.Type != discord.CustomActivity {
+				acts = append(acts, a)
 			}
-			if a.Type == discord.ListeningActivity {
-				what := cmp.Or(a.State, a.Details, a.Name)
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconMusic, 13, colorGreen) }),
-					layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-					layout.Flexed(1, oneLine(label(th, 12, colorMuted, what)).Layout),
-				)
-			}
-			break
 		}
 	}
-	return oneLine(label(th, 12, colorMuted, line)).Layout(gtx)
+	if len(acts) == 0 {
+		return oneLine(label(th, 12, colorMuted, line)).Layout(gtx)
+	}
+	a := acts[0]
+	ic, what := iconActivity, a.Name
+	switch a.Type {
+	case discord.ListeningActivity:
+		ic, what = iconMusic, cmp.Or(a.State, a.Details, a.Name)
+	case discord.WatchingActivity, discord.StreamingActivity:
+		ic, what = iconScreen, cmp.Or(a.Details, a.Name)
+	}
+	if cs := customStatus(p); cs != "" {
+		what = "• " + cs
+	}
+	children := []layout.FlexChild{
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 13, colorGreen) }),
+	}
+	if len(acts) > 1 {
+		children = append(children, layout.Rigid(oneLine(label(th, 12, colorMuted, fmt.Sprintf("+%d", len(acts)-1))).Layout))
+	}
+	children = append(children,
+		layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+		layout.Flexed(1, oneLine(label(th, 12, colorMuted, what)).Layout),
+	)
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 }
 
 // activityVerb is the header of an activity, such as "Playing Minecraft".

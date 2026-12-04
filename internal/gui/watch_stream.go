@@ -397,10 +397,28 @@ func (c *chatView) layoutStreamLoading(gtx layout.Context, size image.Point, rad
 	paint.PaintOp{}.Add(gtx.Ops)
 	st.Pop()
 
-	// The dots, 6 wide, 2 apart, each brightening in turn every 1.4 s.
-	dot, gap := gtx.Dp(6), gtx.Dp(2)
-	w := 3*dot + 2*gap
-	x0, y := (size.X-w)/2, (size.Y-dot)/2
+	// The dots, 6 wide, in the middle.
+	dot := gtx.Dp(6)
+	w := 3*dot + 2*gtx.Dp(2)
+	t := op.Offset(image.Pt((size.X-w)/2, (size.Y-dot)/2)).Push(gtx.Ops)
+	pulsingDots(gtx, 6)
+	t.Pop()
+
+	m := op.Record(gtx.Ops)
+	bgtx := gtx
+	bgtx.Constraints.Min = image.Point{}
+	bd := liveBadge(bgtx, c.u.th)
+	call := m.Stop()
+	t = op.Offset(image.Pt(size.X-bd.Size.X-gtx.Dp(8), gtx.Dp(8))).Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	t.Pop()
+}
+
+// pulsingDots are Discord's three dots of something on its way, size dp
+// wide and a third of that apart, each brightening in turn every 1.4 s.
+func pulsingDots(gtx layout.Context, size unit.Dp) layout.Dimensions {
+	dot := gtx.Dp(size)
+	gap := max(dot/3, 1)
 	ms := gtx.Now.UnixMilli()
 	for i := range 3 {
 		t := float64((ms-int64(i)*200)%1400) / 1400
@@ -413,19 +431,11 @@ func (c *chatView) layoutStreamLoading(gtx layout.Context, size image.Point, rad
 			pulse = 1 - math.Abs(t*4-1)
 		}
 		a := uint8(255 * (0.3 + 0.7*pulse))
-		x := x0 + i*(dot+gap)
-		paint.FillShape(gtx.Ops, withAlpha(colorText, a), clip.UniformRRect(image.Rect(x, y, x+dot, y+dot), dot/2).Op(gtx.Ops))
+		x := i * (dot + gap)
+		paint.FillShape(gtx.Ops, withAlpha(colorText, a), clip.UniformRRect(image.Rect(x, 0, x+dot, dot), dot/2).Op(gtx.Ops))
 	}
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})
-
-	m := op.Record(gtx.Ops)
-	bgtx := gtx
-	bgtx.Constraints.Min = image.Point{}
-	bd := liveBadge(bgtx, c.u.th)
-	call := m.Stop()
-	t := op.Offset(image.Pt(size.X-bd.Size.X-gtx.Dp(8), gtx.Dp(8))).Push(gtx.Ops)
-	call.Add(gtx.Ops)
-	t.Pop()
+	return layout.Dimensions{Size: image.Pt(3*dot+2*gap, dot)}
 }
 
 // applyStreamClip keeps the stream watched for clips, as chosen.

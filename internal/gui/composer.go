@@ -767,11 +767,12 @@ func (c *chatView) layoutTypingLine(gtx layout.Context) {
 	th := c.u.th
 	cs := &c.comp
 	txt, col := c.typingText(), colorText
+	typing := txt != ""
 	if c.act.notice != "" && time.Now().Before(c.act.noticeUntil) {
-		txt, col = c.act.notice, colorGreen
+		txt, col, typing = c.act.notice, colorGreen, false
 	}
 	if c.sendErr != "" {
-		txt, col = c.sendErr, colorRed
+		txt, col, typing = c.sendErr, colorRed, false
 	}
 	uploading := cs.sending && c.sendErr == ""
 	if txt == "" && !uploading {
@@ -789,8 +790,49 @@ func (c *chatView) layoutTypingLine(gtx layout.Context) {
 		if uploading {
 			return c.layoutUploadProgress(gtx)
 		}
+		if typing {
+			return vcenter(gtx, c.layoutTyping)
+		}
 		return vcenter(gtx, oneLine(label(th, 12, col, txt)).Layout)
 	})
+}
+
+// layoutTyping says who is typing as Discord does: three pulsing dots, then
+// the names in bold and what they do.
+func (c *chatView) layoutTyping(gtx layout.Context) layout.Dimensions {
+	th := c.u.th
+	names := c.typingNames()
+	var text []layout.FlexChild
+	plain := func(s string) {
+		text = append(text, layout.Rigid(oneLine(label(th, 14, colorText, s)).Layout))
+	}
+	name := func(s string) {
+		text = append(text, layout.Rigid(oneLine(bold(label(th, 14, colorHeader, s))).Layout))
+	}
+	switch len(names) {
+	case 1:
+		name(names[0])
+		plain(tr(" is typing…"))
+	case 2:
+		name(names[0])
+		plain(tr(" and "))
+		name(names[1])
+		plain(tr(" are typing…"))
+	case 3:
+		name(names[0])
+		plain(", ")
+		name(names[1])
+		plain(tr(" and "))
+		name(names[2])
+		plain(tr(" are typing…"))
+	default:
+		plain(tr("Several people are typing…"))
+	}
+	children := append([]layout.FlexChild{
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return pulsingDots(gtx, 5) }),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+	}, text...)
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 }
 
 // layoutPendingFiles shows the files to be sent as cards above the text.
@@ -1129,16 +1171,7 @@ func (c *chatView) sendTyping() {
 }
 
 func (c *chatView) typingText() string {
-	now := time.Now()
-	var names []string
-	for id, until := range c.typers {
-		if now.After(until) {
-			delete(c.typers, id)
-			continue
-		}
-		names = append(names, c.memberName(c.selChannel.GuildID, id, nil))
-	}
-	slices.Sort(names)
+	names := c.typingNames()
 	switch len(names) {
 	case 0:
 		return ""
@@ -1151,6 +1184,21 @@ func (c *chatView) typingText() string {
 	default:
 		return "Several people are typing…"
 	}
+}
+
+// typingNames are who is typing in the channel now, by name.
+func (c *chatView) typingNames() []string {
+	now := time.Now()
+	var names []string
+	for id, until := range c.typers {
+		if now.After(until) {
+			delete(c.typers, id)
+			continue
+		}
+		names = append(names, c.memberName(c.selChannel.GuildID, id, nil))
+	}
+	slices.Sort(names)
+	return names
 }
 
 // layoutComposerPopups draws the list of mentions and the emoji picker above
