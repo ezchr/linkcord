@@ -522,7 +522,7 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 								return c.layoutTimeoutMark(gtx, c.timeoutUntil(guildID, m.Author.ID))
 							}),
 							layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-							layout.Rigid(label(th, 12, colorMuted, formatTime(m.Timestamp.Time())).Layout),
+							layout.Rigid(label(th, 12, colorMuted, messageTime(m.Timestamp.Time())).Layout),
 						)
 					}))
 				}
@@ -710,9 +710,12 @@ func (c *chatView) layoutReply(gtx layout.Context, ref discord.Message, hovered 
 	if look.colored() {
 		nameColor = rgb(uint32(look.color))
 	}
-	textColor := darker(colorText)
+	// Discord shows the name and the tag at 64% and brightens the text
+	// under the pointer.
+	nameColor = withAlpha(nameColor, 0xa3)
+	textColor := colorText
 	if hovered {
-		textColor = colorText
+		textColor = colorHeader
 	}
 	return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -729,6 +732,7 @@ func (c *chatView) layoutReply(gtx layout.Context, ref discord.Message, hovered 
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					defer paint.PushOpacity(gtx.Ops, 0.64).Pop()
 					return c.guildTagChip(gtx, pg.GuildID, pg.Badge, pg.Tag)
 				})
 			}),
@@ -1259,6 +1263,18 @@ func (c *chatView) boostText(name string, m discord.Message) string {
 }
 
 // formatTime shows when a message was sent, as Discord does in Spanish.
+// messageTime is the time beside a message's author: only the hour for a
+// message of today, as Discord shows it, and formatTime's day otherwise.
+func messageTime(t time.Time) string {
+	t = t.Local()
+	y1, m1, d1 := t.Date()
+	y2, m2, d2 := time.Now().Date()
+	if y1 == y2 && m1 == m2 && d1 == d2 {
+		return t.Format("15:04")
+	}
+	return formatTime(t)
+}
+
 func formatTime(t time.Time) string {
 	t = t.Local()
 	now := time.Now()

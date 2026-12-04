@@ -9,6 +9,7 @@ import (
 	"gioui.org/font"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
@@ -94,6 +95,12 @@ func header(gtx layout.Context, th *material.Theme, title string) layout.Dimensi
 // rowItem is a row of a list with its hover and selection background. A
 // highlighted row, such as a conversation with unread messages, is tinted.
 func rowItem(gtx layout.Context, click *widget.Clickable, w func(gtx layout.Context, hovered bool) layout.Dimensions, selected bool, highlighted ...bool) layout.Dimensions {
+	return rowItemPad(gtx, click, 6, w, selected, highlighted...)
+}
+
+// rowItemPad is rowItem with pad above and below what it holds: 4 for a
+// channel, whose row is 34 dp high as on Discord.
+func rowItemPad(gtx layout.Context, click *widget.Clickable, pad unit.Dp, w func(gtx layout.Context, hovered bool) layout.Dimensions, selected bool, highlighted ...bool) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		hovered := click.Hovered()
@@ -108,18 +115,35 @@ func rowItem(gtx layout.Context, click *widget.Clickable, w func(gtx layout.Cont
 				case len(highlighted) > 0 && highlighted[0]:
 					bg = withAlpha(colorAccent, 0x30)
 				}
+				// Rows are rounded by 8, as Discord's.
 				size := image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Min.Y)
-				paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(4)).Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Op(gtx.Ops))
 				return layout.Dimensions{Size: size}
 			},
 			func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: pad, Bottom: pad, Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return w(gtx, hovered)
 				})
 			},
 		)
 	})
+}
+
+// centerIn lays out w centered in a line h high, and takes that height
+// whether w is lower or higher: a glyph whose line is taller than its look,
+// as a big #, keeps the row it is in at h.
+func centerIn(gtx layout.Context, h unit.Dp, w layout.Widget) layout.Dimensions {
+	hh := gtx.Dp(h)
+	cgtx := gtx
+	cgtx.Constraints.Min.Y = 0
+	m := op.Record(gtx.Ops)
+	dims := w(cgtx)
+	call := m.Stop()
+	off := op.Offset(image.Pt(0, (hh-dims.Size.Y)/2)).Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	off.Pop()
+	return layout.Dimensions{Size: image.Pt(dims.Size.X, hh), Baseline: dims.Baseline}
 }
 
 // button is a filled button with a hand cursor.

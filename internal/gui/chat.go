@@ -323,6 +323,11 @@ type chatView struct {
 	cols         paneRects
 	pictureShown bool
 	guildWheel   bool
+	// panelReserve is the height kept free under the servers and the
+	// channels for the user panel floating over them, or 0; panelFloats is
+	// whether it floats, set before it is laid out.
+	panelReserve int
+	panelFloats  bool
 	// guildBar is the strip's scroll bar, and guildBarHover whether the
 	// pointer is over it.
 	guildBar      bool
@@ -1057,7 +1062,7 @@ func (c *chatView) rebuildRows() {
 		if len(chs) == 0 {
 			continue
 		}
-		c.rows = append(c.rows, channelRow{kind: rowCategory, ch: cat, label: strings.ToUpper(cat.Name)})
+		c.rows = append(c.rows, channelRow{kind: rowCategory, ch: cat, label: cat.Name})
 		if c.collapsed[cat.ID] {
 			continue
 		}
@@ -1956,6 +1961,11 @@ func (c *chatView) layoutChannels(gtx layout.Context) layout.Dimensions {
 	if c.userPanelTop() {
 		top, bottom = panel, none
 	}
+	if c.panelReserve > 0 {
+		// The panel floats over the bottom, laid out with the columns:
+		// the channels leave it its room.
+		bottom = layout.Rigid(layout.Spacer{Height: unit.Dp(float32(c.panelReserve) / gtx.Metric.PxPerDp)}.Layout)
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if c.selGuild.IsValid() {
@@ -1995,14 +2005,17 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 	case rowThread:
 		return c.layoutThreadRow(gtx, r)
 	case rowCategory:
+		// As on Discord: 16 dp above, the name as written, in line with the
+		// channels' icons, and the arrow after it.
 		top := unit.Dp(14)
 		if first {
 			top = 6
 		}
-		dims := layout.Inset{Top: top}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		dims := layout.Inset{Top: top, Left: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			cl := c.click(discord.Snowflake(r.ch.ID))
 			return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				col := colorMuted
 				if cl.Hovered() {
 					col = colorText
@@ -2011,11 +2024,18 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 				if c.collapsed[r.ch.ID] {
 					ic = iconFold
 				}
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 12, col) }),
-					layout.Rigid(layout.Spacer{Width: unit.Dp(2)}.Layout),
-					layout.Flexed(1, oneLine(bold(label(th, 12, col, r.label))).Layout),
-				)
+				return centerIn(gtx, 24, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							// The name takes only its width, for the arrow
+							// to follow it, and leaves the arrow its room.
+							gtx.Constraints.Max.X = max(gtx.Constraints.Max.X-gtx.Dp(16), 0)
+							return oneLine(label(th, 14, col, r.label)).Layout(gtx)
+						}),
+						layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 12, col) }),
+					)
+				})
 			})
 		})
 		if rightClicked(gtx, c.rightTag("ch"+r.ch.ID.String()), dims.Size) {
@@ -2040,7 +2060,13 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 		unread = c.channelUnread(r.ch.ID)
 	}
 	inVoice := r.kind == rowVoice && c.u.voiceChannel() == r.ch.ID
-	dims := rowItem(gtx, c.click(discord.Snowflake(r.ch.ID)), func(gtx layout.Context, hovered bool) layout.Dimensions {
+	// A channel's row is 34 dp high, as on Discord: 4 above and below a line
+	// of 24, and the 2 between rows.
+	pad := unit.Dp(4)
+	if r.kind == rowDM {
+		pad = 6
+	}
+	dims := rowItemPad(gtx, c.click(discord.Snowflake(r.ch.ID)), pad, func(gtx layout.Context, hovered bool) layout.Dimensions {
 		// A channel the user may not see, listed as they chose, is dimmed.
 		if (r.kind == rowText || r.kind == rowVoice) && c.hiddenChannel(r.ch) && !hovered {
 			defer paint.PushOpacity(gtx.Ops, 0.45).Pop()
@@ -2049,11 +2075,19 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 		if selected || hovered || unread != ningen.ChannelRead || inVoice {
 			col = colorHeader
 		}
-		name := label(th, 15, col, r.label)
+		name := label(th, 16, col, r.label)
 		if unread != ningen.ChannelRead {
 			name = bold(name)
 		}
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		row := layout.Flex{Alignment: layout.Middle}.Layout
+		if r.kind == rowText || r.kind == rowVoice && c.voiceStatuses[r.ch.ID] == "" {
+			row = func(gtx layout.Context, children ...layout.FlexChild) layout.Dimensions {
+				return centerIn(gtx, 24, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+				})
+			}
+		}
+		return row(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				switch r.kind {
 				case rowDM:
@@ -2260,7 +2294,11 @@ func (c *chatView) layoutUserPanel(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(c.u.layoutVoicePanel),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			// Floating, the panel is 56 high, as the box to write beside it.
 			h := gtx.Dp(52)
+			if c.panelFloats {
+				h = gtx.Dp(56)
+			}
 			size := image.Pt(gtx.Constraints.Max.X, h)
 			paint.FillShape(gtx.Ops, colorPanel, clip.Rect{Max: size}.Op())
 			gtx.Constraints = layout.Exact(size)

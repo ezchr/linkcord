@@ -658,7 +658,8 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 		return dims
 	}
 	canSend := !c.selChannel.GuildID.IsValid() || c.can(c.selChannel.ID, discord.PermissionSendMessages)
-	dims := layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	// As on Discord, the box is 8 dp from the chat's sides and bottom.
+	dims := layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !canSend {
@@ -670,7 +671,7 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 				if !canSend {
 					return rounded(gtx, colorInput, 8, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return layout.UniformInset(unit.Dp(14)).Layout(gtx,
+						return layout.UniformInset(unit.Dp(16)).Layout(gtx,
 							label(th, 15, colorMuted, c.cannotSendText()).Layout)
 					})
 				}
@@ -690,7 +691,8 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 										if cs.voice.active() {
 											return c.layoutVoiceRecording(gtx)
 										}
-										return layout.Inset{Top: unit.Dp(12), Bottom: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+										// 16 above and below make the box 56 high, as Discord's.
+										return layout.Inset{Top: unit.Dp(16), Bottom: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 											// Long messages grow the box up to a limit, then scroll.
 											gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, gtx.Dp(200))
 											gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -749,26 +751,44 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 					)
 				})
 			}),
-			// The line below the box says who is typing, or why sending failed.
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				txt, col := c.typingText(), colorText
-				if c.act.notice != "" && time.Now().Before(c.act.noticeUntil) {
-					txt, col = c.act.notice, colorGreen
-				}
-				if cs.sending && c.sendErr == "" {
-					return c.layoutUploadProgress(gtx)
-				}
-				if c.sendErr != "" {
-					txt, col = c.sendErr, colorRed
-				}
-				h := gtx.Dp(24)
-				gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, h))
-				return vcenter(gtx, oneLine(label(th, 12, col, txt)).Layout)
-			}),
 		)
 	})
+	c.layoutTypingLine(gtx)
 	cs.boxH = dims.Size.Y
 	return dims
+}
+
+// layoutTypingLine says who is typing, how an upload goes, or why sending
+// failed, over the room the messages leave above the box, as Discord's: the
+// box then stays 8 dp from the bottom, beside the user panel.
+func (c *chatView) layoutTypingLine(gtx layout.Context) {
+	th := c.u.th
+	cs := &c.comp
+	txt, col := c.typingText(), colorText
+	if c.act.notice != "" && time.Now().Before(c.act.noticeUntil) {
+		txt, col = c.act.notice, colorGreen
+	}
+	if c.sendErr != "" {
+		txt, col = c.sendErr, colorRed
+	}
+	uploading := cs.sending && c.sendErr == ""
+	if txt == "" && !uploading {
+		return
+	}
+	h := gtx.Dp(24)
+	w := gtx.Constraints.Max.X
+	defer op.Offset(image.Pt(0, -h)).Push(gtx.Ops).Pop()
+	// Over the messages scrolled under it, the line keeps the chat's
+	// background.
+	paint.FillShape(gtx.Ops, c.paneFill(colorChat, paneAlphaChat), clip.Rect{Max: image.Pt(w, h)}.Op())
+	lgtx := gtx
+	lgtx.Constraints = layout.Exact(image.Pt(max(w-gtx.Dp(32), 0), h))
+	layout.Inset{Left: unit.Dp(16)}.Layout(lgtx, func(gtx layout.Context) layout.Dimensions {
+		if uploading {
+			return c.layoutUploadProgress(gtx)
+		}
+		return vcenter(gtx, oneLine(label(th, 12, col, txt)).Layout)
+	})
 }
 
 // layoutPendingFiles shows the files to be sent as cards above the text.

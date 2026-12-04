@@ -280,6 +280,22 @@ func layoutPane(gtx layout.Context, r image.Rectangle, bg colorT, w layout.Widge
 // channels.
 func (c *chatView) userPanelTop() bool { return c.paneLayout().UserPanel == placeTop }
 
+// layoutPanelCard is the user panel floating as a card, rounded and
+// outlined, as Discord's.
+func (c *chatView) layoutPanelCard(gtx layout.Context) layout.Dimensions {
+	macro := op.Record(gtx.Ops)
+	dims := c.layoutUserPanel(gtx)
+	call := macro.Stop()
+	c.voiceLog.panelH, c.voiceLog.panelW = dims.Size.Y, dims.Size.X
+	rr := clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8))
+	paint.FillShape(gtx.Ops, colorPanel, rr.Op(gtx.Ops))
+	st := rr.Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	st.Pop()
+	paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Stroke{Path: rr.Path(gtx.Ops), Width: float32(max(gtx.Dp(1), 1))}.Op())
+	return dims
+}
+
 // voiceLogAt places the voice history by the user panel: above it, or
 // below it when the panel is at the top. It returns the corner it hangs
 // from, and whether that is its top.
@@ -289,7 +305,8 @@ func (c *chatView) voiceLogAt(gtx layout.Context) (image.Point, bool) {
 	if c.userPanelTop() {
 		return image.Pt(x, ch.Min.Y+gtx.Dp(48)+c.voiceLog.panelH+gtx.Dp(6)), true
 	}
-	return image.Pt(x, ch.Max.Y-c.voiceLog.panelH-gtx.Dp(6)), false
+	// A floating panel stands 8 above the bottom.
+	return image.Pt(x, ch.Max.Y-c.voiceLog.panelH-gtx.Dp(6)-min(c.panelReserve, gtx.Dp(8))), false
 }
 
 // selfCardAt is where the user's own profile card goes, w by h: by the user
@@ -361,8 +378,39 @@ func (c *chatView) layoutColumns(gtx layout.Context) {
 	c.cols = r
 	c.comp.paneX, c.comp.paneW, c.comp.paneBottom = r.chat.Min.X, r.chat.Dx(), r.chat.Max.Y
 
-	layoutPane(gtx, r.servers, c.paneFill(colorServers, paneAlphaServers), c.layoutGuilds)
+	// The user panel floats over the bottom of the servers and the
+	// channels, as on Discord, when they are side by side; it is laid out
+	// first, for its height to be kept free under them, and drawn after.
+	c.panelReserve = 0
+	var card image.Rectangle
+	var cardCall op.CallOp
+	c.panelFloats = l.Servers == l.Channels && !l.serversAcross() && l.UserPanel == placeBottom && !r.servers.Empty() && !r.channels.Empty()
+	if c.panelFloats {
+		span := r.servers.Union(r.channels)
+		m := gtx.Dp(8)
+		w := max(span.Dx()-2*m, 0)
+		pgtx := gtx
+		pgtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, span.Dy())}
+		macro := op.Record(gtx.Ops)
+		dims := c.layoutPanelCard(pgtx)
+		cardCall = macro.Stop()
+		c.panelReserve = dims.Size.Y + 2*m
+		card = image.Rect(span.Min.X+m, span.Max.Y-m-dims.Size.Y, span.Max.X-m, span.Max.Y-m)
+	}
+
+	layoutPane(gtx, r.servers, c.paneFill(colorServers, paneAlphaServers), func(gtx layout.Context) layout.Dimensions {
+		size := gtx.Constraints.Max
+		gtx.Constraints.Max.Y = max(size.Y-c.panelReserve, 0)
+		gtx.Constraints.Min.Y = min(gtx.Constraints.Min.Y, gtx.Constraints.Max.Y)
+		c.layoutGuilds(gtx)
+		return layout.Dimensions{Size: size}
+	})
 	layoutPane(gtx, r.channels, c.paneFill(colorSidebar, paneAlphaSidebar), c.layoutChannels)
+	if c.panelReserve > 0 {
+		t := op.Offset(card.Min).Push(gtx.Ops)
+		cardCall.Add(gtx.Ops)
+		t.Pop()
+	}
 	layoutPane(gtx, r.chat, c.paneFill(colorChat, paneAlphaChat), c.layoutMessages)
 	switch {
 	case searching:
