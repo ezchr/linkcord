@@ -134,7 +134,9 @@ func mediaDecodeCommand(ctx context.Context, executable, path string, output ...
 
 // mediaDecodeCommandAt decodes from start onwards.
 func mediaDecodeCommandAt(ctx context.Context, executable, path string, start time.Duration, output ...string) *exec.Cmd {
-	args := []string{"-nostdin", "-v", "error", "-threads", "0"}
+	// Four threads, not one per core: each keeps frames of its own, and a
+	// video playing took 400 MB in the decoder alone.
+	args := []string{"-nostdin", "-v", "error", "-threads", "4", "-filter_threads", "1"}
 	if start > 0 {
 		args = append(args, "-ss", fmt.Sprintf("%.3f", start.Seconds()))
 	}
@@ -171,8 +173,16 @@ func decodeVideo(ctx context.Context, executable, path string, meta videoMetadat
 	var readErr error
 	go func() {
 		defer close(frames)
-		for {
-			frame := image.NewRGBA(image.Rect(0, 0, width, height))
+		// The frames are a ring, used again in turn: one new for each, 60
+		// a second, made hundreds of MB to collect. Enough of them that the
+		// one shown, those queued and the one read never meet.
+		var ring [8]*image.RGBA
+		for i := 0; ; i++ {
+			frame := ring[i%len(ring)]
+			if frame == nil {
+				frame = image.NewRGBA(image.Rect(0, 0, width, height))
+				ring[i%len(ring)] = frame
+			}
 			if _, err := io.ReadFull(pipe, frame.Pix); err != nil {
 				if err != io.EOF {
 					readErr = errors.New("video decoding stopped unexpectedly")
