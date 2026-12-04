@@ -58,6 +58,15 @@ var settingsPageNames = [settingsPages]string{
 	"Windows Settings", "Activity Status", "Linkcord Features", "Advanced",
 }
 
+// settingsPageIcons are Discord's icons of its settings' pages, the nearest
+// one for the pages Discord has not.
+var settingsPageIcons = [settingsPages]*svgIcon{
+	dcIconUserAccount, dcIconUserEditProfile, dcIconUserMsgPerms, dcIconUserPrivacy,
+	dcIconSetBans, dcIconUserNitro, dcIconUserBoost,
+	dcIconUserVoice, dcIconUserSystem, dcIconUserNotifications, dcIconUserAppearance, dcIconUserAccessibility,
+	dcIconUserSystem, dcIconUserActivity, dcIconUserApps, dcIconUserDev,
+}
+
 // settingsView is the screen of the user's settings, over the whole window,
 // as Discord's, opened by the gear beside the voice buttons.
 type settingsView struct {
@@ -491,43 +500,57 @@ func (c *chatView) layoutSettings(gtx layout.Context) layout.Dimensions {
 func (c *chatView) layoutSettingsSidebar(gtx layout.Context) layout.Dimensions {
 	th := c.u.th
 	s := &c.settings
-	row := func(click *widget.Clickable, txt string, col colorT, selected bool, trail *widget.Icon) layout.FlexChild {
+	// As Discord's: each page with its icon, 8 apart, in medium; the groups'
+	// names as sentences, a line between groups.
+	row := func(click *widget.Clickable, txt string, col colorT, selected bool, ic *svgIcon) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return rowItem(gtx, click, func(gtx layout.Context, hovered bool) layout.Dimensions {
+			return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return rowItemPad(gtx, click, 8, func(gtx layout.Context, hovered bool) layout.Dimensions {
 					fg := col
 					if col == colorMuted && (hovered || selected) {
 						fg = colorHeader
 					}
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Flexed(1, oneLine(label(th, 16, fg, txt)).Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if trail == nil {
+							if ic == nil {
 								return layout.Dimensions{}
 							}
-							return icon(gtx, trail, 16, fg)
+							return layout.Inset{Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return ic.Layout(gtx, 20, fg) })
 						}),
+						layout.Flexed(1, oneLine(medium(label(th, 16, fg, txt))).Layout),
 					)
 				}, selected)
 			})
 		})
 	}
-	heading := func(txt string) layout.FlexChild {
+	heading := func(txt string, line bool) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: unit.Dp(10), Bottom: unit.Dp(6), Top: unit.Dp(6)}.Layout(gtx, oneLine(bold(label(th, 12, colorMuted, txt))).Layout)
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !line {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return settingsDivider(gtx, 8) })
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: unit.Dp(8), Bottom: unit.Dp(8), Top: unit.Dp(8)}.Layout(gtx, oneLine(medium(label(th, 12, colorMuted, sentenceCase(tr(txt))))).Layout)
+				}),
+			)
 		})
 	}
-	children := []layout.FlexChild{layout.Rigid(c.layoutSettingsUser), heading("USER SETTINGS")}
+	children := []layout.FlexChild{layout.Rigid(c.layoutSettingsUser), heading("USER SETTINGS", false)}
 	for p := range settingsPages {
 		if p == pageVoice {
-			children = append(children, heading("APP SETTINGS"))
+			children = append(children, heading("APP SETTINGS", true))
 		}
-		children = append(children, row(&s.pages[p], settingsPageNames[p], colorMuted, s.page == p, nil))
+		children = append(children, row(&s.pages[p], settingsPageNames[p], colorMuted, s.page == p, settingsPageIcons[p]))
 	}
 	children = append(children,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return settingsDivider(gtx, 8) }),
-		row(&s.logout, "Log Out", colorRed, false, iconLogout),
-		row(&s.switchAcct, "Switch Account", colorMuted, false, nil),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return settingsDivider(gtx, 8) })
+		}),
+		row(&s.logout, "Log Out", colorRed, false, dcIconUserLogout),
+		row(&s.switchAcct, "Switch Account", colorMuted, false, dcIconUserAccount),
 		// The versions, small, as Discord lists its build under Log Out.
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			lines := []string{

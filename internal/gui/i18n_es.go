@@ -1408,6 +1408,7 @@ var spanish = map[string]string{
 	"Only you can see this": "Solo tú puedes ver esto",
 	"Set Channel Status": "Establecer estado del canal",
 	"People": "Personas",
+	"Switch Account": "Cambiar de cuenta",
 	"Moderation": "Moderación",
 	"optional": "opcional",
 	"No commands match": "Ningún comando coincide",

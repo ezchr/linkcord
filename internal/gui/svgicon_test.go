@@ -8,14 +8,7 @@ import (
 )
 
 func TestSVGIcons(t *testing.T) {
-	icons := map[string]*svgIcon{
-		"Text": dcIconText, "TextLocked": dcIconTextLocked, "Voice": dcIconVoice, "VoiceLocked": dcIconVoiceLocked,
-		"Plus": dcIconPlus, "Invite": dcIconInvite, "Gear": dcIconGear, "CreateChannel": dcIconCreateChannel,
-		"Threads": dcIconThreads, "Bell": dcIconBell, "Pin": dcIconPin, "Members": dcIconMembers,
-		"Inbox": dcIconInbox, "Search": dcIconSearch, "Reply": dcIconReply, "Forward": dcIconForward,
-		"More": dcIconMore, "AddReaction": dcIconAddReaction,
-	}
-	for name, ic := range icons {
+	for name, ic := range dcIcons {
 		ic.once.Do(ic.parse)
 		if len(ic.shapes) != len(ic.paths) {
 			t.Errorf("%s: %d shapes for %d paths", name, len(ic.shapes), len(ic.paths))
