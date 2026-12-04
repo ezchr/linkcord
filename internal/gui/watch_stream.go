@@ -350,17 +350,18 @@ func (c *chatView) layoutWatchedCard(gtx layout.Context, vs discord.VoiceState, 
 	bgtx.Constraints.Min = image.Point{}
 	bd := btn.Layout(bgtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		// Discord's secondary button: gray, rounded by 8, 40 high.
-		bg := colorSecondaryButton
+		// As Discord's over a stream: dark and see-through, outlined,
+		// rounded by 8, 40 high.
+		bg := withAlpha(rgb(0x000000), 0x99)
 		if btn.Hovered() {
-			bg = lighten(bg)
+			bg = withAlpha(rgb(0x000000), 0xcc)
 		}
 		// Smaller on a small card, as in the row under a big one.
 		h, pad, ts := unit.Dp(40), unit.Dp(16), unit.Sp(16)
 		if size.Y < gtx.Dp(160) {
 			h, pad, ts = 28, 10, 13
 		}
-		return rounded(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
+		return roundedOutlined(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = gtx.Dp(h)
 			return layout.Inset{Left: pad, Right: pad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, oneLine(label(c.u.th, ts, colorHeader, text)).Layout)

@@ -66,6 +66,10 @@ type callView struct {
 	streamCards map[discord.UserID]*widget.Clickable
 	// viewers is the pointer over the faces of who watches the user's stream.
 	viewers gesture.Hover
+	// over is the pointer over the call, and pointerIn whether it is there:
+	// the cards' names show then, as on Discord.
+	over      gesture.Hover
+	pointerIn bool
 }
 
 // soundboard is the sounds that can be played to everyone in the voice
@@ -251,6 +255,16 @@ func (c *chatView) layoutCall(gtx layout.Context) layout.Dimensions {
 	}
 	th := c.u.th
 	size := gtx.Constraints.Max
+	cv.pointerIn = cv.over.Update(gtx.Source)
+	// Watched over all of the call, on top, letting the pointer through to
+	// the cards and buttons.
+	defer func() {
+		area := clip.Rect{Max: size}.Push(gtx.Ops)
+		pass := pointer.PassOp{}.Push(gtx.Ops)
+		cv.over.Add(gtx.Ops)
+		pass.Pop()
+		area.Pop()
+	}()
 	paint.FillShape(gtx.Ops, rgb(0x000000), clip.Rect{Max: size}.Op())
 	ch, _ := c.st.Cabinet.Channel(cv.channel)
 	states := c.callStates(cv.channel)
@@ -452,7 +466,7 @@ func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, t
 	paint.FillShape(gtx.Ops, c.cardColor(guildID, vs, px), rr.Op(gtx.Ops))
 
 	name := c.memberName(guildID, vs.UserID, vs.Member)
-	named := cl.Hovered()
+	named := c.call.pointerIn
 	var watchBtn func()
 	if c.watched(vs.UserID) != nil && !vs.SelfStream {
 		// They stopped sharing.
@@ -466,7 +480,7 @@ func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, t
 			if watchBtn != nil {
 				watchBtn()
 			}
-			c.layoutCardName(gtx, vs, name, size, vs.SelfStream, named)
+			c.layoutCardName(gtx, vs, name, size, false, named)
 			if speaking {
 				w := gtx.Dp(2)
 				paint.FillShape(gtx.Ops, ringCol, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}.Inset(w/2), radius).Path(gtx.Ops), Width: float32(w)}.Op())
@@ -489,7 +503,7 @@ func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, t
 		watchBtn()
 	}
 
-	c.layoutCardName(gtx, vs, name, size, vs.SelfStream, named)
+	c.layoutCardName(gtx, vs, name, size, false, named)
 
 	if speaking {
 		w := gtx.Dp(2)
@@ -513,61 +527,42 @@ func (c *chatView) layoutStreamCard(gtx layout.Context, img *image.RGBA, size im
 	widget.Image{Src: src, Fit: widget.Contain, Scale: scale}.Layout(igtx)
 }
 
-// layoutCardName is the name on a card, with the microphone or headset
-// struck through, and "LIVE" for who shares their screen, on a dark patch
-// at the bottom left. As on Discord, the name shows only while named, under
-// the pointer; the marks always.
-func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, name string, size image.Point, live, named bool) {
+// layoutCardName is the name on a card, on a dark patch at the bottom left,
+// as Discord's: after the microphone or headset struck through, or, on the
+// card of a stream, after a screen. As on Discord, the name shows while the
+// pointer is over the call, named; the marks of a person always.
+func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, name string, size image.Point, screen, named bool) {
 	th := c.u.th
 	pad := gtx.Dp(8)
 	if !named {
-		name = ""
-		if !live && !vs.SelfMute && !vs.SelfDeaf && !vs.Mute && !vs.Deaf {
+		if screen || !vs.SelfMute && !vs.SelfDeaf && !vs.Mute && !vs.Deaf {
 			return
 		}
+		name = ""
 	}
 	macro := op.Record(gtx.Ops)
 	ngtx := gtx
 	ngtx.Constraints = layout.Constraints{Max: image.Pt(size.X-2*pad, size.Y)}
-	ndims := rounded(ngtx, withAlpha(rgb(0x000000), 0x99), 6, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: unit.Dp(3), Bottom: unit.Dp(3), Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	ndims := rounded(ngtx, withAlpha(rgb(0x000000), 0x99), 8, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					d := voiceStateIcons(gtx, vs, 16)
-					if d.Size.X > 0 {
+					var d layout.Dimensions
+					if screen {
+						d = icon(gtx, iconScreen, 16, colorHeader)
+					} else {
+						d = voiceStateIcons(gtx, vs, 16)
+					}
+					if d.Size.X > 0 && name != "" {
 						d.Size.X += gtx.Dp(4)
 					}
 					return d
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					// The name leaves LIVE its room: squeezed to nothing,
-					// the badge stood up as a tall red line, and the box
-					// with it.
 					if name == "" {
 						return layout.Dimensions{}
 					}
-					if live {
-						m := op.Record(gtx.Ops)
-						bgtx := gtx
-						bgtx.Constraints = layout.Constraints{Max: image.Pt(1<<20, 1<<20)}
-						bw := liveBadge(bgtx, th).Size.X + gtx.Dp(6)
-						m.Stop()
-						gtx.Constraints.Max.X = max(gtx.Constraints.Max.X-bw, 0)
-						gtx.Constraints.Min.X = min(gtx.Constraints.Min.X, gtx.Constraints.Max.X)
-					}
-					return oneLine(bold(label(th, 14, colorHeader, name))).Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if !live {
-						return layout.Dimensions{}
-					}
-					left := unit.Dp(6)
-					if name == "" {
-						left = 0
-					}
-					return layout.Inset{Left: left}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return liveBadge(gtx, th)
-					})
+					return oneLine(medium(label(th, 16, colorHeader, name))).Layout(gtx)
 				}),
 			)
 		})

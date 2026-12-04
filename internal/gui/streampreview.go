@@ -284,7 +284,7 @@ func (c *chatView) layoutStreamTile(gtx layout.Context, guildID discord.GuildID,
 			// this only keeps a card whose stream went quiet up to date.
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second)})
 		}
-		c.layoutCardName(gtx, vs, name, size, true, cl.Hovered())
+		c.layoutCardName(gtx, vs, name, size, true, c.call.pointerIn)
 		menu()
 		// Who watches: how many on a small card; on a big one their faces
 		// at the top right, and their names under the pointer.
@@ -303,7 +303,7 @@ func (c *chatView) layoutStreamTile(gtx layout.Context, guildID discord.GuildID,
 		// Each picture of the stream redraws the window as it comes
 		// (OnFrame); this only keeps a still one up to date.
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second)})
-		c.layoutCardName(gtx, vs, name, size, true, cl.Hovered())
+		c.layoutCardName(gtx, vs, name, size, true, c.call.pointerIn)
 		menu()
 		return layout.Dimensions{Size: size}
 	}
@@ -316,12 +316,12 @@ func (c *chatView) layoutStreamTile(gtx layout.Context, guildID discord.GuildID,
 			widget.Image{Src: *img, Fit: widget.Cover}.Layout(igtx)
 		}
 	}
-	paint.FillShape(gtx.Ops, withAlpha(rgb(0x000000), 0xc0), clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, withAlpha(rgb(0x000000), 0x99), clip.Rect{Max: size}.Op())
 	st.Pop()
 	if btn != nil {
 		btn()
 	}
-	c.layoutCardName(gtx, vs, name, size, true, cl.Hovered())
+	c.layoutCardName(gtx, vs, name, size, true, c.call.pointerIn)
 	menu()
 	return layout.Dimensions{Size: size}
 }
