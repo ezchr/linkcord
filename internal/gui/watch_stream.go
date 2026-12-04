@@ -6,10 +6,12 @@ import (
 	"gioui.org/gesture"
 	"image"
 	"log/slog"
+	"math"
 	"path/filepath"
 	"runtime"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -327,6 +329,11 @@ func (c *chatView) layoutWatchedCard(gtx layout.Context, vs discord.VoiceState, 
 		}
 		return true, nil
 	}
+	// Asked for and not come yet: Discord's loading card.
+	if c.watching(vs.UserID) {
+		c.layoutStreamLoading(gtx, size, radius)
+		return true, nil
+	}
 	if c.watch.buttons == nil {
 		c.watch.buttons = make(map[discord.UserID]*widget.Clickable)
 	}
@@ -375,6 +382,50 @@ func (c *chatView) layoutWatchedCard(gtx layout.Context, vs discord.VoiceState, 
 		call.Add(gtx.Ops)
 		t.Pop()
 	}
+}
+
+// layoutStreamLoading is a stream's card while it loads, as Discord's: a dim
+// gradient, three dots that pulse one after the other in the middle, and
+// LIVE at the top right.
+func (c *chatView) layoutStreamLoading(gtx layout.Context, size image.Point, radius int) {
+	st := clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops)
+	paint.FillShape(gtx.Ops, rgb(0x000000), clip.Rect{Max: size}.Op())
+	paint.LinearGradientOp{
+		Stop1: f32.Pt(0, 0), Color1: withAlpha(colorServers, 0x99),
+		Stop2: f32.Pt(float32(size.X), float32(size.Y)), Color2: withAlpha(colorInput, 0x99),
+	}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	st.Pop()
+
+	// The dots, 6 wide, 2 apart, each brightening in turn every 1.4 s.
+	dot, gap := gtx.Dp(6), gtx.Dp(2)
+	w := 3*dot + 2*gap
+	x0, y := (size.X-w)/2, (size.Y-dot)/2
+	ms := gtx.Now.UnixMilli()
+	for i := range 3 {
+		t := float64((ms-int64(i)*200)%1400) / 1400
+		if t < 0 {
+			t++
+		}
+		// Up and down in the first half of the cycle, still after.
+		pulse := 0.0
+		if t < 0.5 {
+			pulse = 1 - math.Abs(t*4-1)
+		}
+		a := uint8(255 * (0.3 + 0.7*pulse))
+		x := x0 + i*(dot+gap)
+		paint.FillShape(gtx.Ops, withAlpha(colorText, a), clip.UniformRRect(image.Rect(x, y, x+dot, y+dot), dot/2).Op(gtx.Ops))
+	}
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})
+
+	m := op.Record(gtx.Ops)
+	bgtx := gtx
+	bgtx.Constraints.Min = image.Point{}
+	bd := liveBadge(bgtx, c.u.th)
+	call := m.Stop()
+	t := op.Offset(image.Pt(size.X-bd.Size.X-gtx.Dp(8), gtx.Dp(8))).Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	t.Pop()
 }
 
 // applyStreamClip keeps the stream watched for clips, as chosen.

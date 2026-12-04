@@ -607,7 +607,7 @@ var spanish = map[string]string{
 	"Kick ": "Expulsar a ",
 	"Kick Member": "Expulsar miembro",
 	"Kick, Approve and Reject Members": "Expulsar, aprobar y rechazar miembros",
-	"LIVE": "EN DIRECTO",
+	"LIVE": "EN VIVO",
 	"Leave '": "Salir de '",
 	"Leave Server": "Abandonar el servidor",
 	"Leave it empty to go back to ": "Déjalo vacío para volver a ",
