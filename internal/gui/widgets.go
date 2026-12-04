@@ -89,8 +89,20 @@ func hairline(gtx layout.Context, size image.Point, radius int) {
 }
 
 // colorHairline is the color of the thin lines round boxes and between
-// rows, as Discord's: the text's, faint, following the colors chosen.
-func colorHairline() colorT { return withAlpha(colorText, 0x14) }
+// rows, as Discord's: a little of the text's in the chat's, following the
+// colors chosen.
+func colorHairline() colorT { return mixSRGB(colorChat, colorText, 0.10) }
+
+// colorEdge is the fainter line between the chat and the columns beside it.
+func colorEdge() colorT { return mixSRGB(colorChat, colorText, 0.06) }
+
+// mixSRGB is a, with t of b, mixed as the eye sees colors, opaque. Gio blends
+// see-through colors in linear light, where a few percent of white over black
+// shows as a fifth of it: the faint lines came out bright.
+func mixSRGB(a, b colorT, t float32) colorT {
+	m := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*t + 0.5) }
+	return colorT{R: m(a.R, b.R), G: m(a.G, b.G), B: m(a.B, b.B), A: 0xff}
+}
 
 // hairRule is a line one pixel high across w, between rows.
 func hairRule(gtx layout.Context, w int) layout.Dimensions {
