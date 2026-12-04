@@ -218,7 +218,8 @@ func (u *ui) applyZoom(gtx *layout.Context) {
 	}
 	z := u.app.zoom()
 	gtx.Metric.PxPerDp *= z
-	gtx.Metric.PxPerSp *= z
+	// Text is 5% larger than its size says, as gg sans reads on Discord.
+	gtx.Metric.PxPerSp *= z * 1.05
 }
 
 // generalView is the state of the General, Accessibility and Linkcord

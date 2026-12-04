@@ -1288,20 +1288,24 @@ func (c *chatView) guildTag(gtx layout.Context, guildID discord.GuildID, badge, 
 // guildTagChip is the look of a server tag.
 func (c *chatView) guildTagChip(gtx layout.Context, guildID discord.GuildID, badge, tag string) layout.Dimensions {
 	th := c.u.th
+	// As Discord's chiplet: 16 high, 4 to each side, the badge 12 and 2
+	// before the tag.
 	return rounded(gtx, colorMenu, 4, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(6), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if badge == "" {
-						return layout.Dimensions{}
-					}
-					url := "https://cdn.discordapp.com/guild-tag-badges/" + guildID.String() + "/" + badge + ".png"
-					return layout.Inset{Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return c.u.picture(gtx, url, 14, colorMenu, "", 0)
-					})
-				}),
-				layout.Rigid(bold(label(th, 12, colorHeader, tag)).Layout),
-			)
+		return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return centerIn(gtx, 16, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if badge == "" {
+							return layout.Dimensions{}
+						}
+						url := "https://cdn.discordapp.com/guild-tag-badges/" + guildID.String() + "/" + badge + ".png"
+						return layout.Inset{Right: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return c.u.picture(gtx, url, 12, colorMenu, "", 0)
+						})
+					}),
+					layout.Rigid(bold(label(th, 12, colorHeader, tag)).Layout),
+				)
+			})
 		})
 	})
 }

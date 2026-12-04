@@ -244,15 +244,25 @@ func (c *chatView) layoutWithActions(gtx layout.Context, m discord.Message, w la
 	if selecting && c.msel.ids[m.ID] {
 		paint.FillShape(gtx.Ops, withAlpha(colorAccent, 0x30), clip.Rect{Max: dims.Size}.Op())
 	}
+	// A faint tint of col over the chat, mixed as the eye sees it: see-through,
+	// Gio blends it in linear light and a few percent showed strong. Over a
+	// background picture it stays see-through, not to hide it.
+	tint := func(col colorT, t float32) colorT {
+		if c.pictureShown {
+			return withAlpha(col, uint8(t*255/4))
+		}
+		return mixSRGB(colorChat, col, t)
+	}
 	switch {
 	case isEphemeral(m):
 		// Messages only this user sees have a tint and a bar on their left.
-		paint.FillShape(gtx.Ops, withAlpha(colorAccent, 0x14), clip.Rect{Max: dims.Size}.Op())
+		paint.FillShape(gtx.Ops, tint(colorAccent, 0.08), clip.Rect{Max: dims.Size}.Op())
 		paint.FillShape(gtx.Ops, colorAccent, clip.Rect{Max: image.Pt(gtx.Dp(2), dims.Size.Y)}.Op())
 	case c.mentionsMe(m):
-		// So do those that mention the user, in gold, as in Discord.
-		paint.FillShape(gtx.Ops, withAlpha(colorMentioned, 0x0a), clip.Rect{Max: dims.Size}.Op())
-		paint.FillShape(gtx.Ops, colorMentioned, clip.Rect{Max: image.Pt(gtx.Dp(2), dims.Size.Y)}.Op())
+		// So do those that mention the user, in gold, as in Discord: a
+		// faint tint and a dimmer bar.
+		paint.FillShape(gtx.Ops, tint(colorMentioned, 0.08), clip.Rect{Max: dims.Size}.Op())
+		paint.FillShape(gtx.Ops, tint(colorMentioned, 0.6), clip.Rect{Max: image.Pt(gtx.Dp(2), dims.Size.Y)}.Op())
 	}
 	if a.editing == m.ID {
 		// The message being edited stands out a little; under the pointer

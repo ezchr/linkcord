@@ -84,7 +84,8 @@ func (c *chatView) layoutUnreadDM(gtx layout.Context, ch discord.Channel) layout
 	}
 	selected := c.selChannel != nil && c.selChannel.ID == ch.ID
 	name := c.dmName(ch)
-	dims := c.guildButton(gtx, cl, selected, ningen.ChannelRead, c.dmUnreadCount(ch.ID), nil, func(gtx layout.Context, active bool) layout.Dimensions {
+	// Unread, it has the white pill at its left as Discord's.
+	dims := c.guildButton(gtx, cl, selected, ningen.ChannelUnread, c.dmUnreadCount(ch.ID), nil, func(gtx layout.Context, active bool) layout.Dimensions {
 		if ch.Type == discord.DirectMessage && len(ch.DMRecipients) > 0 {
 			u := ch.DMRecipients[0]
 			return c.u.picture(gtx, c.authorAvatarURL(discord.NullGuildID, u), 48, colorFor(uint64(u.ID)), name, -1)

@@ -107,6 +107,9 @@ type voiceState struct {
 	errUntil time.Time
 
 	muteBtn, deafBtn, leaveBtn, settingsBtn              widget.Clickable
+	// inputsBtn and outputsBtn are the arrows by the mute and deafen
+	// buttons, which list the microphones and speakers, as Discord's.
+	inputsBtn, outputsBtn widget.Clickable
 	channelBtn, camBtn, screenBtn, activityBtn, soundBtn widget.Clickable
 	// onlyBtn makes the user heard by Linkcord users only, or by everyone.
 	onlyBtn widget.Clickable
@@ -776,6 +779,16 @@ func (u *ui) updateVoice(gtx layout.Context) {
 	if v.settingsBtn.Clicked(gtx) {
 		c.openSettings()
 	}
+	for _, b := range []struct {
+		cl    *widget.Clickable
+		input bool
+	}{{&v.inputsBtn, true}, {&v.outputsBtn, false}} {
+		if b.cl.Clicked(gtx) {
+			u.loadDevices()
+			input := b.input
+			c.openMenu(c.pointerAt, 300, func() []menuItem { return c.settingsDeviceItems(input) })
+		}
+	}
 }
 
 // syncDemoVoice shows the user's mute and deafen in the demo's channel list.
@@ -952,23 +965,74 @@ func panelButtonColored(gtx layout.Context, click *widget.Clickable, ic *widget.
 // name.
 func (u *ui) layoutVoiceButtons(gtx layout.Context) layout.Dimensions {
 	v := &u.voice
-	mic, micCol := iconMic, colorMuted
+	mic := iconMic
 	if v.muted {
-		mic, micCol = iconMicOff, colorRed
+		mic = iconMicOff
 	}
-	headset, headCol := iconHeadset, colorMuted
+	headset := iconHeadset
 	if v.deafened {
-		headset, headCol = iconDeafened, colorRed
+		headset = iconDeafened
 	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return iconButton(gtx, &v.muteBtn, mic, micCol, colorHeader)
+			return audioButton(gtx, &v.muteBtn, &v.inputsBtn, mic, v.muted)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return iconButton(gtx, &v.deafBtn, headset, headCol, colorHeader)
+			return audioButton(gtx, &v.deafBtn, &v.outputsBtn, headset, v.deafened)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return iconButton(gtx, &v.settingsBtn, iconSettings, colorMuted, colorHeader)
+		}),
+	)
+}
+
+// audioButton is a button of the user panel with its arrow beside it, as
+// Discord's: the button 32 square and the arrow 16 wide, a pixel apart,
+// rounded together by 8, both faintly lit while either is under the
+// pointer and red while what it turns off is off.
+func audioButton(gtx layout.Context, btn, arrow *widget.Clickable, ic *widget.Icon, off bool) layout.Dimensions {
+	over := btn.Hovered() || arrow.Hovered()
+	h, r := gtx.Dp(32), gtx.Dp(8)
+	part := func(gtx layout.Context, cl *widget.Clickable, w int, rr clip.RRect, content func(gtx layout.Context, col colorT) layout.Dimensions) layout.Dimensions {
+		return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			pointer.CursorPointer.Add(gtx.Ops)
+			var bg colorT
+			col := colorMuted
+			switch {
+			case off && cl.Hovered():
+				bg, col = mixSRGB(colorPanel, colorRed, 0.24), colorRed
+			case off:
+				bg, col = mixSRGB(colorPanel, colorRed, 0.12), colorRed
+			case cl.Hovered():
+				bg, col = mixSRGB(colorPanel, colorText, 0.12), colorHeader
+			case over:
+				bg = mixSRGB(colorPanel, colorText, 0.06)
+			}
+			if bg.A > 0 {
+				paint.FillShape(gtx.Ops, bg, rr.Op(gtx.Ops))
+			}
+			gtx.Constraints = layout.Exact(image.Pt(w, h))
+			layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return content(gtx, col)
+			})
+			return layout.Dimensions{Size: image.Pt(w, h)}
+		})
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			w := h
+			rr := clip.RRect{Rect: image.Rect(0, 0, w, h), NW: r, SW: r}
+			return part(gtx, btn, w, rr, func(gtx layout.Context, col colorT) layout.Dimensions {
+				return icon(gtx, ic, 20, col)
+			})
+		}),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(1)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			w := gtx.Dp(16)
+			rr := clip.RRect{Rect: image.Rect(0, 0, w, h), NE: r, SE: r}
+			return part(gtx, arrow, w, rr, func(gtx layout.Context, col colorT) layout.Dimensions {
+				return icon(gtx, iconExpand, 16, col)
+			})
 		}),
 	)
 }

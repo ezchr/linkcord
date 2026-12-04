@@ -2193,6 +2193,14 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 			}),
 		)
 	}, selected, r.kind == rowDM && unread != ningen.ChannelRead)
+	// An unread channel has the white pill at the column's left edge, half
+	// out of it, as Discord's; the row is 8 dp in from that edge.
+	if r.kind != rowDM && unread != ningen.ChannelRead && !selected {
+		s := gtx.Dp(8)
+		y := (dims.Size.Y - s) / 2
+		x := -gtx.Dp(8) - s/2
+		paint.FillShape(gtx.Ops, colorHeader, clip.UniformRRect(image.Rect(x, y, x+s, y+s), s/2).Op(gtx.Ops))
+	}
 	if r.ch.GuildID.IsValid() && rightClicked(gtx, c.rightTag("ch"+r.ch.ID.String()), dims.Size) {
 		c.openChannelMenu(r.ch)
 	}
@@ -2300,6 +2308,18 @@ func (c *chatView) layoutUserPanel(gtx layout.Context) layout.Dimensions {
 			}
 			size := image.Pt(gtx.Constraints.Max.X, h)
 			paint.FillShape(gtx.Ops, colorPanel, clip.Rect{Max: size}.Op())
+			// The user's nameplate behind it all, as on Discord.
+			plate := false
+			if col := c.me.Collectibles; col != nil && col.Nameplate != nil && col.Nameplate.Asset != "" {
+				if img := c.u.images.frame(gtx, col.Nameplate.URL(), gtx.Dp(480)); img != nil {
+					igtx := gtx
+					igtx.Constraints = layout.Exact(size)
+					st := clip.Rect{Max: size}.Push(gtx.Ops)
+					widget.Image{Src: *img, Fit: widget.Cover, Position: layout.E}.Layout(igtx)
+					st.Pop()
+					plate = true
+				}
+			}
 			gtx.Constraints = layout.Exact(size)
 			return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -2319,7 +2339,16 @@ func (c *chatView) layoutUserPanel(gtx layout.Context) layout.Dimensions {
 							if hovered {
 								bg = colorHover
 							}
-							return rounded(gtx, bg, 4, func(gtx layout.Context) layout.Dimensions {
+							// Over a nameplate, only the hover is drawn, and
+							// see-through, for the plate to show.
+							rbg := bg
+							if plate {
+								rbg = colorT{}
+								if hovered {
+									rbg = withAlpha(colorHover, 0xb0)
+								}
+							}
+							return rounded(gtx, rbg, 8, func(gtx layout.Context) layout.Dimensions {
 								gtx.Constraints.Min.X = gtx.Constraints.Max.X
 								return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4), Left: unit.Dp(2), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -2341,29 +2370,22 @@ func (c *chatView) layoutUserPanel(gtx layout.Context) layout.Dimensions {
 										}),
 										layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 										layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-											sub := c.me.Username
+											// As Discord's: the name plain, without the
+											// role's color or tags, and under it the
+											// status, the username under the pointer.
+											sub := statusName(c.status(discord.NullGuildID, c.me.ID))
 											if hovered {
-												sub = statusName(c.status(discord.NullGuildID, c.me.ID))
+												sub = c.me.Username
 											}
 											name := c.me.DisplayOrUsername()
-											col := colorHeader
-											look := roleLook{}
-											m := &discord.Member{User: c.me}
 											if guildID := c.selGuild; guildID.IsValid() {
 												if mm, err := c.st.Cabinet.Member(guildID, c.me.ID); err == nil {
-													m = mm
-												}
-												name = c.memberName(guildID, c.me.ID, m)
-												look = c.memberRoleLook(guildID, c.me.ID)
-												if look.colored() {
-													col = rgb(uint32(look.color))
+													name = c.memberName(guildID, c.me.ID, mm)
 												}
 											}
 											return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-												layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-													return c.layoutMemberName(gtx, m, c.selGuild, oneLine(bold(label(th, 14, col, name))), look.withoutIcon())
-												}),
-												layout.Rigid(oneLine(label(th, 12, colorMuted, sub)).Layout),
+												layout.Rigid(oneLine(medium(label(th, 14, colorHeader, name))).Layout),
+												layout.Rigid(oneLine(medium(label(th, 12, colorMuted, sub))).Layout),
 											)
 										}),
 									)

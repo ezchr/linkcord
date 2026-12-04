@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gioui.org/f32"
+	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -331,18 +332,46 @@ func (c *chatView) firstUnread(i int) bool {
 	return i == 0 || c.messages[i-1].ID <= c.unreadFrom
 }
 
-// layoutNewLine is the red line with "NEW" at its end.
+// layoutNewLine is the red line with "NEW" at its end, as Discord's: a line
+// of 1 across, 16 in from the left and 14 from the right, and at its end a
+// red tag 13 high, pointed on its left, saying it in white.
 func (c *chatView) layoutNewLine(gtx layout.Context) layout.Dimensions {
-	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: unit.Dp(8), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				h := gtx.Dp(1)
-				paint.FillShape(gtx.Ops, colorRed, clip.Rect(image.Rect(0, 0, gtx.Constraints.Max.X, h)).Op())
-				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, label(c.u.th, 11, colorRed, tr("NEW")).Layout)
-			}))
+	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(14), Top: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		w, h := gtx.Constraints.Max.X, gtx.Dp(13)
+		paint.FillShape(gtx.Ops, colorRed, clip.Rect(image.Rect(0, h/2, w, h/2+gtx.Dp(1))).Op())
+
+		lgtx := gtx
+		lgtx.Constraints.Min = image.Point{}
+		macro := op.Record(gtx.Ops)
+		txt := label(c.u.th, 10, rgb(0xffffff), strings.ToUpper(tr("NEW")))
+		txt.Font.Weight = font.Bold
+		td := txt.Layout(lgtx)
+		text := macro.Stop()
+
+		body := td.Size.X + gtx.Dp(5)
+		capW := float32(gtx.Dp(8))
+		x := float32(w - body)
+		fh := float32(h)
+		r := gtx.Dp(4)
+		paint.FillShape(gtx.Ops, colorRed, clip.RRect{Rect: image.Rect(w-body, 0, w, h), NE: r, SE: r}.Op(gtx.Ops))
+		// The point, as Discord's cap: from the body's corners, rounding
+		// slightly, to a tip at the middle of its left.
+		var p clip.Path
+		p.Begin(gtx.Ops)
+		p.MoveTo(f32.Pt(x+0.5, 0))
+		p.LineTo(f32.Pt(x-capW*0.3, 0))
+		p.QuadTo(f32.Pt(x-capW*0.45, 0), f32.Pt(x-capW*0.55, fh*0.08))
+		p.LineTo(f32.Pt(x-capW, fh/2))
+		p.LineTo(f32.Pt(x-capW*0.55, fh*0.92))
+		p.QuadTo(f32.Pt(x-capW*0.45, fh), f32.Pt(x-capW*0.3, fh))
+		p.LineTo(f32.Pt(x+0.5, fh))
+		p.Close()
+		paint.FillShape(gtx.Ops, colorRed, clip.Outline{Path: p.End()}.Op())
+
+		t := op.Offset(image.Pt(w-body+gtx.Dp(1), (h-td.Size.Y)/2)).Push(gtx.Ops)
+		text.Add(gtx.Ops)
+		t.Pop()
+		return layout.Dimensions{Size: image.Pt(w, h)}
 	})
 }
 
@@ -437,12 +466,9 @@ func (c *chatView) doubleClicked(gtx layout.Context, tag event.Tag, size image.P
 func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grouped bool, name string, nameColor colorT, look roleLook) layout.Dimensions {
 	th := c.u.th
 	guildID := c.selChannel.GuildID
-	bottom := unit.Dp(2)
-	if c.mentionsMe(m) {
-		// Its gold reaches a little under the text, as on Discord.
-		bottom = 6
-	}
-	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: 2, Bottom: bottom}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	// One that mentions the user too: its gold ends right under the text, as
+	// on Discord.
+	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Start}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if grouped {
