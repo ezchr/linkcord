@@ -72,6 +72,8 @@ func Run() error {
 			app.Title(appName),
 			app.Size(unit.Dp(1100), unit.Dp(680)),
 			app.MinSize(unit.Dp(720), unit.Dp(460)),
+			// Linkcord draws its own title bar, as Discord's desktop app.
+			app.Decorated(false),
 		)
 		u := newUI(w)
 		// A panic on the window's goroutine is sent as app_crashed, as the
@@ -158,6 +160,8 @@ type ui struct {
 	// focused reports whether the window has the keyboard focus.
 	focused   bool
 	minimized bool
+	// bar is the title bar drawn in place of the system's.
+	bar titleBar
 	// hwnd is the native window, once known.
 	hwnd uintptr
 
@@ -364,6 +368,7 @@ func (u *ui) loop() error {
 			gainedFocus := !u.focused && e.Config.Focused
 			u.minimized = e.Config.Mode == app.Minimized
 			u.focused = e.Config.Focused
+			u.bar.mode = e.Config.Mode
 			// Focus is use of the heartbeat session, as on the web; a new
 			// one after it lapsed is told to the gateway.
 			if gainedFocus && lchttp.TouchHeartbeatSession() && u.chat != nil && !u.chat.closed {
@@ -401,6 +406,24 @@ func (u *ui) loop() error {
 
 func (u *ui) layout(gtx layout.Context) layout.Dimensions {
 	fillMax(gtx, colorChat)
+	if !u.titleBarShown() {
+		return u.layoutScreen(gtx)
+	}
+	// What is open goes under the title bar, which is drawn after it, for
+	// its buttons to be over all.
+	size := gtx.Constraints.Max
+	h := min(gtx.Dp(titleBarHeight), size.Y)
+	sgtx := gtx
+	sgtx.Constraints = layout.Exact(image.Pt(size.X, size.Y-h))
+	t := op.Offset(image.Pt(0, h)).Push(gtx.Ops)
+	u.layoutScreen(sgtx)
+	t.Pop()
+	u.layoutTitleBar(gtx)
+	return layout.Dimensions{Size: size}
+}
+
+// layoutScreen lays out what is open: the chat or what comes before it.
+func (u *ui) layoutScreen(gtx layout.Context) layout.Dimensions {
 	switch u.screen {
 	case screenStartup:
 		return u.layoutStartup(gtx)

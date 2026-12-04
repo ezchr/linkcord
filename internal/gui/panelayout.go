@@ -346,6 +346,38 @@ func drawBelow(gtx, wgtx layout.Context, p image.Point, tag event.Tag, w layout.
 	t.Pop()
 }
 
+// layoutContainerCorner rounds the top left corner at o of the columns'
+// container by 12, filling what is out of the curve with the frame's color,
+// and outlines it with a thin line along its top to right and down its left
+// to bottom.
+func (c *chatView) layoutContainerCorner(gtx layout.Context, o image.Point, right, bottom int) {
+	rad := gtx.Dp(12)
+	if right-o.X < rad || bottom-o.Y < rad {
+		return
+	}
+	x, y, r := float32(o.X), float32(o.Y), float32(rad)
+	// A quarter circle as a cubic, as Gio's own rounded rectangles.
+	const k = 0.5523
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	p.MoveTo(f32.Pt(x, y))
+	p.LineTo(f32.Pt(x+r, y))
+	p.CubeTo(f32.Pt(x+r-r*k, y), f32.Pt(x, y+r-r*k), f32.Pt(x, y+r))
+	p.Close()
+	paint.FillShape(gtx.Ops, c.paneFill(colorServers, paneAlphaServers), clip.Outline{Path: p.End()}.Op())
+
+	col := colorEdge()
+	paint.FillShape(gtx.Ops, col, clip.Rect{Min: image.Pt(o.X+rad, o.Y), Max: image.Pt(right, o.Y+1)}.Op())
+	paint.FillShape(gtx.Ops, col, clip.Rect{Min: image.Pt(o.X, o.Y+rad), Max: image.Pt(o.X+1, bottom)}.Op())
+	// The curve between them, through the middle of the lines' pixels.
+	r2 := r - 0.5
+	cx, cy := x+r, y+r
+	p.Begin(gtx.Ops)
+	p.MoveTo(f32.Pt(cx-r2, cy))
+	p.CubeTo(f32.Pt(cx-r2, cy-r2*k), f32.Pt(cx-r2*k, cy-r2), f32.Pt(cx, cy-r2))
+	paint.FillShape(gtx.Ops, col, clip.Stroke{Path: p.End(), Width: 1}.Op())
+}
+
 // layoutColumns lays out the server list, the channels, the chat and the
 // members where the user put them, over the background picture if there is
 // one, with the bar of a voice channel lost across the top.
@@ -429,7 +461,21 @@ func (c *chatView) layoutColumns(gtx layout.Context) {
 	}
 	chans := r.channels
 	chans.Max.Y -= c.panelReserve
-	edge(chans.Min.X, chans)
+	// As Discord's, the columns right of the server list are in a container
+	// rounded by 12 at its top left and outlined at its top and left, over
+	// the frame the server list shares with the title bar.
+	cornered := !l.serversAcross() && l.Servers == placeLeft && !r.servers.Empty() && r.servers.Max.X < size.X
+	if cornered {
+		x0, y0 := r.servers.Max.X, area.Min.Y
+		bottom := area.Max.Y
+		if chans.Min.X == x0 {
+			bottom = chans.Max.Y
+		}
+		c.layoutContainerCorner(gtx, image.Pt(x0, y0), size.X, bottom)
+	}
+	if !cornered || chans.Min.X != r.servers.Max.X {
+		edge(chans.Min.X, chans)
+	}
 	edge(chans.Max.X-1, chans)
 	if searching || showMembers {
 		if l.Members == placeLeft {
