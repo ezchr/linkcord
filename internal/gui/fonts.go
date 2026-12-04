@@ -56,7 +56,7 @@ func installedFonts() []fontChoice {
 // fontLabel is how a choice is called in the settings.
 func fontLabel(name string) string {
 	if name == "" {
-		return "Linkcord Default"
+		return "Linkcord Default (gg sans)"
 	}
 	return name
 }
@@ -103,6 +103,10 @@ func newShaper(name string) *text.Shaper {
 	}
 	for _, file := range chosen {
 		load(file)
+	}
+	// Linkcord's own font is Discord's, gg sans, once downloaded.
+	if name == "" {
+		collection = append(collection, loadGGSans()...)
 	}
 	collection = append(collection, gofont.Collection()...)
 	if faces, err := opentype.ParseCollection(narrowSpace(colorEmoji)); err == nil {

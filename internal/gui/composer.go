@@ -669,13 +669,13 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !canSend {
-					return rounded(gtx, colorInput, 8, func(gtx layout.Context) layout.Dimensions {
+					return roundedOutlined(gtx, colorInput, 8, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						return layout.UniformInset(unit.Dp(16)).Layout(gtx,
 							label(th, 15, colorMuted, c.cannotSendText()).Layout)
 					})
 				}
-				return rounded(gtx, colorInput, 8, func(gtx layout.Context) layout.Dimensions {
+				return roundedOutlined(gtx, colorInput, 8, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(c.layoutPendingFiles),
@@ -683,7 +683,7 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: unit.Dp(12), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return iconButton(gtx, &cs.attachBtn, iconAdd, colorMuted, colorHeader)
+										return svgButton(gtx, &cs.attachBtn, dcIconPlus, colorMuted, colorHeader)
 									}),
 									layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 									layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

@@ -23,7 +23,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/api"
@@ -2098,21 +2097,21 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 					if inVoice {
 						col = colorGreen
 					}
-					return locked(gtx, privateChannel(r.ch) || c.hiddenChannel(r.ch), func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Left: unit.Dp(1), Right: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return icon(gtx, iconVoice, 18, col)
-						})
-					})
+					// Discord's own icons, the private ones with their lock.
+					ic := dcIconVoice
+					if privateChannel(r.ch) || c.hiddenChannel(r.ch) {
+						ic = dcIconVoiceLocked
+					}
+					return ic.Layout(gtx, 20, col)
 				default:
-					return locked(gtx, privateChannel(r.ch) || c.hiddenChannel(r.ch), func(gtx layout.Context) layout.Dimensions {
-						if isForum(r.ch.Type) {
-							return forumSign(gtx)
-						}
-						gtx.Constraints.Min.X = gtx.Dp(20)
-						l := label(th, 20, colorChannel, "#")
-						l.Alignment = text.Middle
-						return l.Layout(gtx)
-					})
+					if isForum(r.ch.Type) {
+						return locked(gtx, privateChannel(r.ch) || c.hiddenChannel(r.ch), forumSign)
+					}
+					ic := dcIconText
+					if privateChannel(r.ch) || c.hiddenChannel(r.ch) {
+						ic = dcIconTextLocked
+					}
+					return ic.Layout(gtx, 20, colorChannel)
 				}
 			}),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
@@ -2395,6 +2394,23 @@ func iconButton(gtx layout.Context, click *widget.Clickable, ic *widget.Icon, c,
 		gtx.Constraints = layout.Exact(r.Max)
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return icon(gtx, ic, 20, c)
+		})
+	})
+}
+
+// svgButton is iconButton with one of Discord's icons.
+func svgButton(gtx layout.Context, click *widget.Clickable, ic *svgIcon, c, hover colorT) layout.Dimensions {
+	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		pointer.CursorPointer.Add(gtx.Ops)
+		size := gtx.Dp(32)
+		r := image.Rectangle{Max: image.Pt(size, size)}
+		if click.Hovered() {
+			paint.FillShape(gtx.Ops, colorHover, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
+			c = hover
+		}
+		gtx.Constraints = layout.Exact(r.Max)
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return ic.Layout(gtx, 20, c)
 		})
 	})
 }

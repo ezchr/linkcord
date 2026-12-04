@@ -54,6 +54,16 @@ func rounded(gtx layout.Context, bg color.NRGBA, radius unit.Dp, w layout.Widget
 	)
 }
 
+// roundedOutlined is rounded with a thin line round it, as Discord's box to
+// write a message.
+func roundedOutlined(gtx layout.Context, bg color.NRGBA, radius unit.Dp, w layout.Widget) layout.Dimensions {
+	dims := rounded(gtx, bg, radius, w)
+	sw := max(gtx.Dp(1), 1)
+	r := image.Rectangle{Max: dims.Size}
+	paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(radius)).Path(gtx.Ops), Width: float32(sw)}.Op())
+	return dims
+}
+
 // label returns a text label of the given size and color.
 func label(th *material.Theme, size unit.Sp, c color.NRGBA, txt string) material.LabelStyle {
 	txt = drawable(tr(txt))
@@ -63,8 +73,9 @@ func label(th *material.Theme, size unit.Sp, c color.NRGBA, txt string) material
 	return l
 }
 
+// bold is semibold, as Discord's names and titles are in gg sans.
 func bold(l material.LabelStyle) material.LabelStyle {
-	l.Font.Weight = font.Bold
+	l.Font.Weight = font.SemiBold
 	return l
 }
 

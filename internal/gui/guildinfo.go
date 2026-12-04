@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 
+	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -146,7 +147,7 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 	switch r.ch.ID {
 	case boostGoalRowID:
 		level, next := boostGoal(guild.NitroBoosters)
-		count := fmt.Sprintf("%d/%d Boosts", guild.NitroBoosters, next)
+		count := fmt.Sprintf("%d/%d %s", guild.NitroBoosters, next, tr("Boosts"))
 		progress := float32(1)
 		if next > 0 {
 			prev := uint64(0)
@@ -157,44 +158,54 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 		} else {
 			count = fmt.Sprintf("Level 3 · %d Boosts", guild.NitroBoosters)
 		}
-		return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		// As Discord's: one pill 26 dp high, the progress filling it in a
+		// pink that fades to the left, the goal and the count over it.
+		return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(12), Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
-				bg := colorSidebar
-				if cl.Hovered() {
-					bg = colorHover
+				hovered := cl.Hovered()
+				size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(26))
+				h := size.Y
+				track := clip.UniformRRect(image.Rectangle{Max: size}, h/2)
+				paint.FillShape(gtx.Ops, withAlpha(colorText, 0x0a), track.Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Stroke{Path: track.Path(gtx.Ops), Width: float32(max(gtx.Dp(1), 1))}.Op())
+				in := gtx.Dp(2)
+				if w := int(float32(size.X-2*in) * min(max(progress, 0), 1)); w > 0 {
+					fill := image.Rect(in, in, in+w, h-in)
+					strong, faint := uint8(0x66), uint8(0x1a)
+					if hovered {
+						strong, faint = 0xb3, 0x40
+					}
+					st := clip.UniformRRect(fill, fill.Dy()/2).Push(gtx.Ops)
+					paint.LinearGradientOp{
+						Stop1: f32.Pt(float32(fill.Max.X), 0), Color1: withAlpha(colorBoost, strong),
+						Stop2: f32.Pt(float32(fill.Min.X), 0), Color2: withAlpha(colorBoost, faint),
+					}.Add(gtx.Ops)
+					paint.PaintOp{}.Add(gtx.Ops)
+					st.Pop()
 				}
-				return rounded(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(6), Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(size)
+				layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return vcenter(gtx, oneLine(bold(label(th, 12, colorText, "Boost Goal"))).Layout)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							col := withAlpha(colorText, 0xb3)
+							if hovered {
+								col = colorText
+							}
+							return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return rounded(gtx, colorBoostChip, 10, func(gtx layout.Context) layout.Dimensions {
-											return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx,
-												bold(label(th, 12, colorHeader, "Boost Goal")).Layout)
-										})
-									}),
-									layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-										gtx.Constraints.Min.X = gtx.Constraints.Max.X
-										return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-											return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-												layout.Rigid(bold(label(th, 12, colorMuted, count)).Layout),
-												layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconChevron, 16, colorMuted) }),
-											)
-										})
-									}),
+									layout.Rigid(bold(label(th, 12, col, count)).Layout),
+									layout.Rigid(layout.Spacer{Width: unit.Dp(2)}.Layout),
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconChevron, 14, col) }),
 								)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return layout.Inset{Top: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									return progressBar(gtx, progress, colorBoost)
-								})
-							}),
-						)
-					})
+							})
+						}),
+					)
 				})
+				return layout.Dimensions{Size: size}
 			})
 		})
 	}
