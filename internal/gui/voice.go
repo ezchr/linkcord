@@ -872,8 +872,7 @@ func (u *ui) layoutVoicePanel(gtx layout.Context) layout.Dimensions {
 						}
 						return panelButton(gtx, &v.screenBtn, iconScreen)
 					})
-					add(func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.activityBtn, iconActivity) })
-					add(func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.soundBtn, iconSoundboard) })
+						add(func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.soundBtn, iconSoundboard) })
 					// Debug, developers only: reproduces the broken
 					// channel; red while on.
 					if u.isDev() {
