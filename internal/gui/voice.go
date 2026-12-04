@@ -855,41 +855,43 @@ func (u *ui) layoutVoicePanel(gtx layout.Context) layout.Dimensions {
 			}))
 			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Top: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					gap := layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout)
-					return layout.Flex{}.Layout(gtx,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.camBtn, iconCamera) }),
-						gap,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							// Lit while the screen is shared, as in Discord.
-							if u.streaming() {
-								return panelButtonColored(gtx, &v.screenBtn, iconScreen, colorHeader, colorGreenButton)
-							}
-							return panelButton(gtx, &v.screenBtn, iconScreen)
-						}),
-						gap,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.activityBtn, iconActivity) }),
-						gap,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.soundBtn, iconSoundboard) }),
-						gap,
-						// Debug, developers only: reproduces the broken
-						// channel; red while on.
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							if !u.isDev() {
-								return layout.Dimensions{}
-							}
+					// As Discord's: buttons of one width, 8 apart; the
+					// debug one only for developers, leaving no gap otherwise.
+					var btns []layout.FlexChild
+					add := func(w layout.Widget) {
+						if len(btns) > 0 {
+							btns = append(btns, layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout))
+						}
+						btns = append(btns, layout.Flexed(1, w))
+					}
+					add(func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.camBtn, iconCamera) })
+					add(func(gtx layout.Context) layout.Dimensions {
+						// Lit while the screen is shared, as in Discord.
+						if u.streaming() {
+							return panelButtonColored(gtx, &v.screenBtn, iconScreen, colorHeader, colorGreenButton)
+						}
+						return panelButton(gtx, &v.screenBtn, iconScreen)
+					})
+					add(func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.activityBtn, iconActivity) })
+					add(func(gtx layout.Context) layout.Dimensions { return panelButton(gtx, &v.soundBtn, iconSoundboard) })
+					// Debug, developers only: reproduces the broken
+					// channel; red while on.
+					if u.isDev() {
+						add(func(gtx layout.Context) layout.Dimensions {
 							if v.bugOn {
 								return panelButtonColored(gtx, &v.bugBtn, iconBug, colorHeader, colorRed)
 							}
 							return panelButton(gtx, &v.bugBtn, iconBug)
-						}),
-						gap,
-						// Lit while only Linkcord users hear the user.
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							if u.voiceSettings().VoiceLinkcordOnly {
-								return panelButtonColored(gtx, &v.onlyBtn, iconLock, colorHeader, colorAccent)
-							}
-							return panelButton(gtx, &v.onlyBtn, iconLock)
-						}),
+						})
+					}
+					// Lit while only Linkcord users hear the user.
+					add(func(gtx layout.Context) layout.Dimensions {
+						if u.voiceSettings().VoiceLinkcordOnly {
+							return panelButtonColored(gtx, &v.onlyBtn, iconLock, colorHeader, colorAccent)
+						}
+						return panelButton(gtx, &v.onlyBtn, iconLock)
+					})
+					return layout.Flex{}.Layout(gtx, append(btns,
 						// The clip of the voice channel, when clips are kept.
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if u.app.ClipMinutes == 0 {
@@ -901,7 +903,7 @@ func (u *ui) layoutVoicePanel(gtx layout.Context) layout.Dimensions {
 								return panelButton(gtx, &v.clipBtn, iconClip)
 							})
 						}),
-					)
+					)...)
 				})
 			}))
 		}
@@ -939,9 +941,11 @@ func panelButtonColored(gtx layout.Context, click *widget.Clickable, ic *widget.
 		if click.Hovered() {
 			bg = lighten(bg)
 		}
-		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(6)).Op(gtx.Ops))
+		// Rounded by 8 with a thin line round it, as Discord's.
 		gtx.Constraints = layout.Exact(size)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 18, fg) })
+		return roundedOutlined(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 20, fg) })
+		})
 	})
 }
 

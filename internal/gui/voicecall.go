@@ -263,7 +263,7 @@ func (c *chatView) layoutCall(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconVoice, 20, colorText) }),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return dcIconVoice.Layout(gtx, 20, colorText) }),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 						layout.Rigid(oneLine(bold(label(th, 16, colorHeader, ch.Name))).Layout),
 					)
@@ -447,10 +447,12 @@ func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, t
 	// Green while they speak, blue while a sound they played sounds.
 	ringCol, speaking := c.voiceRingColor(gtx, vs.UserID)
 	rr := clip.UniformRRect(image.Rectangle{Max: size}, radius)
-	paint.FillShape(gtx.Ops, c.cardColor(guildID, vs, min(size.Y*2/5, gtx.Dp(96), size.X*2/5)), rr.Op(gtx.Ops))
+	// The avatar is 80 dp, as Discord's, smaller only on small cards.
+	px := min(gtx.Dp(80), size.Y*7/10, size.X*2/5)
+	paint.FillShape(gtx.Ops, c.cardColor(guildID, vs, px), rr.Op(gtx.Ops))
 
 	name := c.memberName(guildID, vs.UserID, vs.Member)
-	px := min(size.Y*2/5, gtx.Dp(96), size.X*2/5)
+	named := cl.Hovered()
 	var watchBtn func()
 	if c.watched(vs.UserID) != nil && !vs.SelfStream {
 		// They stopped sharing.
@@ -464,7 +466,7 @@ func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, t
 			if watchBtn != nil {
 				watchBtn()
 			}
-			c.layoutCardName(gtx, vs, name, size, vs.SelfStream)
+			c.layoutCardName(gtx, vs, name, size, vs.SelfStream, named)
 			if speaking {
 				w := gtx.Dp(2)
 				paint.FillShape(gtx.Ops, ringCol, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}.Inset(w/2), radius).Path(gtx.Ops), Width: float32(w)}.Op())
@@ -479,18 +481,15 @@ func (c *chatView) layoutCallCard(gtx layout.Context, guildID discord.GuildID, t
 		}
 	}
 	dp := unit.Dp(float32(px) / gtx.Metric.PxPerDp)
+	// Who speaks is marked by the card's edge alone, as on Discord.
 	center := op.Offset(image.Pt((size.X-px)/2, (size.Y-px)/2)).Push(gtx.Ops)
-	if speaking {
-		ring := gtx.Dp(3)
-		paint.FillShape(gtx.Ops, ringCol, clip.Ellipse(image.Rect(-ring, -ring, px+ring, px+ring)).Op(gtx.Ops))
-	}
 	c.u.picture(gtx, c.voiceAvatarURL(guildID, vs), dp, colorFor(uint64(vs.UserID)), name, -1)
 	center.Pop()
 	if watchBtn != nil {
 		watchBtn()
 	}
 
-	c.layoutCardName(gtx, vs, name, size, vs.SelfStream)
+	c.layoutCardName(gtx, vs, name, size, vs.SelfStream, named)
 
 	if speaking {
 		w := gtx.Dp(2)
@@ -516,10 +515,17 @@ func (c *chatView) layoutStreamCard(gtx layout.Context, img *image.RGBA, size im
 
 // layoutCardName is the name on a card, with the microphone or headset
 // struck through, and "LIVE" for who shares their screen, on a dark patch
-// at the bottom left.
-func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, name string, size image.Point, live bool) {
+// at the bottom left. As on Discord, the name shows only while named, under
+// the pointer; the marks always.
+func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, name string, size image.Point, live, named bool) {
 	th := c.u.th
 	pad := gtx.Dp(8)
+	if !named {
+		name = ""
+		if !live && !vs.SelfMute && !vs.SelfDeaf && !vs.Mute && !vs.Deaf {
+			return
+		}
+	}
 	macro := op.Record(gtx.Ops)
 	ngtx := gtx
 	ngtx.Constraints = layout.Constraints{Max: image.Pt(size.X-2*pad, size.Y)}
@@ -537,6 +543,9 @@ func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, nam
 					// The name leaves LIVE its room: squeezed to nothing,
 					// the badge stood up as a tall red line, and the box
 					// with it.
+					if name == "" {
+						return layout.Dimensions{}
+					}
 					if live {
 						m := op.Record(gtx.Ops)
 						bgtx := gtx
@@ -552,7 +561,11 @@ func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, nam
 					if !live {
 						return layout.Dimensions{}
 					}
-					return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					left := unit.Dp(6)
+					if name == "" {
+						left = 0
+					}
+					return layout.Inset{Left: left}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return liveBadge(gtx, th)
 					})
 				}),
@@ -565,52 +578,99 @@ func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, nam
 	t.Pop()
 }
 
-// callButton is a button of the bar of the call: ic on a rounded patch of
-// bg, w wide.
+// callButton is a button of the bar of the call, as Discord's: ic in a
+// square w wide and 40 high, rounded by 8, on bg, or bare when bg is clear,
+// lighter under the pointer.
 func callButton(gtx layout.Context, click *widget.Clickable, ic *widget.Icon, fg, bg color.NRGBA, w unit.Dp) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		size := image.Pt(gtx.Dp(w), gtx.Dp(44))
-		if click.Hovered() {
-			bg = lighten(bg)
-		}
-		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(10)).Op(gtx.Ops))
+		size := image.Pt(gtx.Dp(w), gtx.Dp(40))
+		r := gtx.Dp(8)
+		paint.FillShape(gtx.Ops, hoverTint(bg, click.Hovered()), clip.UniformRRect(image.Rectangle{Max: size}, r).Op(gtx.Ops))
 		gtx.Constraints = layout.Exact(size)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 22, fg) })
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 24, fg) })
 	})
 }
 
-// splitButton is a button with an arrow beside it that opens its options,
-// as the microphone and the camera have.
+// hoverTint is bg under the pointer: lighter, or a faint white where bg is
+// clear.
+func hoverTint(bg color.NRGBA, hovered bool) color.NRGBA {
+	if !hovered {
+		return bg
+	}
+	if bg.A == 0 {
+		return withAlpha(colorText, 0x1a)
+	}
+	return lighten(bg)
+}
+
+// splitButton is a button with an arrow joined to it that opens its
+// options, as the microphone and the camera have on Discord.
 func splitButton(gtx layout.Context, main, arrow *widget.Clickable, ic *widget.Icon, fg, bg color.NRGBA) layout.Dimensions {
+	part := func(gtx layout.Context, click *widget.Clickable, w unit.Dp, left bool, draw func(gtx layout.Context) layout.Dimensions) layout.Dimensions {
+		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			pointer.CursorPointer.Add(gtx.Ops)
+			size := image.Pt(gtx.Dp(w), gtx.Dp(40))
+			r := gtx.Dp(8)
+			rr := clip.RRect{Rect: image.Rectangle{Max: size}, NE: r, SE: r}
+			if left {
+				rr = clip.RRect{Rect: image.Rectangle{Max: size}, NW: r, SW: r}
+			}
+			paint.FillShape(gtx.Ops, hoverTint(bg, click.Hovered()), rr.Op(gtx.Ops))
+			gtx.Constraints = layout.Exact(size)
+			return layout.Center.Layout(gtx, draw)
+		})
+	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return callButton(gtx, main, ic, fg, bg, 52) }),
-		layout.Rigid(layout.Spacer{Width: unit.Dp(2)}.Layout),
-		// The arrow is darker, to tell it from the button.
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return callButton(gtx, arrow, iconArrowUp, colorText, rgb(0x141517), 26)
+			return part(gtx, main, 40, true, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 24, fg) })
+		}),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(1)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return part(gtx, arrow, 20, false, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconArrowUp, 16, fg) })
 		}),
 	)
 }
 
-// callBarColor is the color of the buttons of the bar of the call.
+// callBarColor is the color of the groups of buttons of the bar of the call.
 var callBarColor = rgb(0x232428)
 
+// callSection is a group of the buttons of the bar of the call, as Discord
+// groups them: on a patch rounded by 12 with a thin line round it.
+func callSection(gtx layout.Context, buttons ...layout.FlexChild) layout.Dimensions {
+	var children []layout.FlexChild
+	for i, b := range buttons {
+		if i > 0 {
+			children = append(children, layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout))
+		}
+		children = append(children, b)
+	}
+	return roundedOutlined(gtx, callBarColor, 12, func(gtx layout.Context) layout.Dimensions {
+		return layout.UniformInset(unit.Dp(4)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+		})
+	})
+}
+
 // layoutCallBar is the bar at the bottom of the call: the invite at the
-// left, the buttons of the call in the middle and the full screen at the
-// right.
+// left, the buttons of the call in their groups in the middle, the window's
+// at the right.
 func (c *chatView) layoutCallBar(gtx layout.Context, joined bool) layout.Dimensions {
 	cv := &c.call
 	v := &c.u.voice
 	th := c.u.th
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(76))
 	gtx.Constraints = layout.Exact(size)
-	gap := layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout)
+	bare := color.NRGBA{}
+	red := withAlpha(colorRed, 0x1f)
+	btn := func(click *widget.Clickable, ic *widget.Icon, fg, bg color.NRGBA) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return callButton(gtx, click, ic, fg, bg, 40) })
+	}
 	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Stack{}.Layout(gtx,
 			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
-					return callButton(gtx, &cv.invite, iconInvite, colorText, callBarColor, 44)
+					return callButton(gtx, &cv.invite, iconInvite, colorText, bare, 40)
 				})
 			}),
 			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
@@ -625,13 +685,9 @@ func (c *chatView) layoutCallBar(gtx layout.Context, joined bool) layout.Dimensi
 						pop = iconPopIn
 					}
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return callButton(gtx, &cv.popBtn, pop, colorText, callBarColor, 44)
-						}),
+						btn(&cv.popBtn, pop, colorText, bare),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return callButton(gtx, &cv.fullBtn, ic, colorText, callBarColor, 44)
-						}),
+						btn(&cv.fullBtn, ic, colorText, bare),
 					)
 				})
 			}),
@@ -641,79 +697,74 @@ func (c *chatView) layoutCallBar(gtx layout.Context, joined bool) layout.Dimensi
 					if !joined {
 						return button(gtx, th, &cv.join, colorGreenButton, "Join Voice")
 					}
-					micIcon, micFg, micBg := iconMic, colorHeader, callBarColor
+					micIcon, micFg, micBg := iconMic, colorHeader, bare
 					if v.muted {
-						micIcon, micFg, micBg = iconMicOff, colorRed, rgb(0x3b1d20)
+						micIcon, micFg, micBg = iconMicOff, colorRed, red
 					}
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return splitButton(gtx, &cv.mic, &cv.micMenu, micIcon, micFg, micBg)
-						}),
-						gap,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return splitButton(gtx, &cv.cam, &cv.camMenu, iconCamera, colorHeader, callBarColor)
-						}),
-						gap,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							bg := callBarColor
-							if c.u.streaming() {
-								bg = colorGreenButton
-							}
-							return callButton(gtx, &cv.screen, iconScreen, colorHeader, bg, 52)
-						}),
-						// While live, the sound of the stream can be turned
-						// on and off.
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if !c.u.streaming() {
-								return layout.Dimensions{}
-							}
-							ic, fg, bg := iconSoundOn, colorHeader, colorGreenButton
-							if !c.u.streamSound() {
-								ic, fg, bg = iconSoundOff, colorRed, rgb(0x3b1d20)
-							}
-							return layout.Inset{Left: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								return callButton(gtx, &cv.streamSound, ic, fg, bg, 52)
-							})
-						}),
-						gap,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return callButton(gtx, &cv.activity, iconActivity, colorHeader, callBarColor, 52)
-						}),
-						gap,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return callButton(gtx, &cv.soundboard, iconSoundboard, colorHeader, callBarColor, 52)
-						}),
-						gap,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return callButton(gtx, &cv.more, iconMore, colorHeader, callBarColor, 52)
-						}),
-						gap,
-						// While a stream is watched, a button stops watching
-						// it, beside the one that hangs up.
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if !c.anyWatched() {
-								return layout.Dimensions{}
-							}
-							return layout.Inset{Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								if c.u.app.StreamClipMinutes == 0 {
-									return callButton(gtx, &cv.stopWatch, iconStopWatching, colorHeader, colorRed, 52)
-								}
-								// And one clips it, a Linkcord feature.
-								return layout.Flex{}.Layout(gtx,
-									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return callButton(gtx, &cv.streamClip, iconClip, colorHeader, callBarColor, 52)
-									}),
-									layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
-									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return callButton(gtx, &cv.stopWatch, iconStopWatching, colorHeader, colorRed, 52)
-									}),
-								)
-							})
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return callButton(gtx, &cv.leave, iconHangUp, colorHeader, colorRed, 64)
-						}),
+					gap := layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout)
+					// The microphone and the camera.
+					devices := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return callSection(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return splitButton(gtx, &cv.mic, &cv.micMenu, micIcon, micFg, micBg)
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return splitButton(gtx, &cv.cam, &cv.camMenu, iconCamera, colorHeader, bare)
+							}),
+						)
+					})
+					// Sharing the screen, its sound while live, activities,
+					// the soundboard and more.
+					share := []layout.FlexChild{}
+					screenBg := bare
+					if c.u.streaming() {
+						screenBg = colorGreenButton
+					}
+					share = append(share, btn(&cv.screen, iconScreen, colorHeader, screenBg))
+					if c.u.streaming() {
+						ic, fg, bg := iconSoundOn, colorHeader, colorGreenButton
+						if !c.u.streamSound() {
+							ic, fg, bg = iconSoundOff, colorRed, red
+						}
+						share = append(share, btn(&cv.streamSound, ic, fg, bg))
+					}
+					share = append(share,
+						btn(&cv.activity, iconActivity, colorHeader, bare),
+						btn(&cv.soundboard, iconSoundboard, colorHeader, bare),
+						btn(&cv.more, iconMore, colorHeader, bare),
 					)
+					actions := layout.Rigid(func(gtx layout.Context) layout.Dimensions { return callSection(gtx, share...) })
+					// While a stream is watched, buttons stop watching it,
+					// and clip it, a Linkcord feature.
+					watching := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !c.anyWatched() {
+							return layout.Dimensions{}
+						}
+						var w []layout.FlexChild
+						if c.u.app.StreamClipMinutes != 0 {
+							w = append(w, btn(&cv.streamClip, iconClip, colorHeader, bare))
+						}
+						w = append(w, btn(&cv.stopWatch, iconStopWatching, colorRed, red))
+						return layout.Inset{Left: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return callSection(gtx, w...)
+						})
+					})
+					// Hanging up, alone and red, as tall as the groups.
+					leave := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return cv.leave.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							pointer.CursorPointer.Add(gtx.Ops)
+							size := image.Pt(gtx.Dp(64), gtx.Dp(48))
+							bg := colorRed
+							if cv.leave.Hovered() {
+								bg = lighten(bg)
+							}
+							gtx.Constraints = layout.Exact(size)
+							return roundedOutlined(gtx, bg, 12, func(gtx layout.Context) layout.Dimensions {
+								return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconHangUp, 24, colorHeader) })
+							})
+						})
+					})
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, devices, gap, actions, watching, gap, leave)
 				})
 			}),
 		)

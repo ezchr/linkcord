@@ -436,6 +436,11 @@ func (u *ui) startDemo() {
 			}
 		}
 	}
+	// In Game Room's call from the start, with LINKCORD_DEMO_INCALL.
+	if os.Getenv("LINKCORD_DEMO_INCALL") != "" {
+		u.chat.joinVoice(channels[5])
+		u.chat.openCall(channels[5])
+	}
 	// Ana calls, to see the incoming call, with LINKCORD_DEMO_CALL.
 	if os.Getenv("LINKCORD_DEMO_CALL") != "" {
 		time.AfterFunc(2*time.Second, func() {
