@@ -24,6 +24,8 @@ import (
 // memberRow is a line of the member list: the title of a group, or a member.
 type memberRow struct {
 	group string
+	// groupLook is the icon of a group's role, shown before its name.
+	groupLook roleLook
 	// member is nil for group titles.
 	member *discord.Member
 	// presence is the one the member list came with, if any.
@@ -74,7 +76,7 @@ func (c *chatView) rebuildMembers() {
 				strings.Compare(strings.ToLower(a.DisplayOrUsername()), strings.ToLower(b.DisplayOrUsername())),
 			)
 		})
-		c.memberRows = append(c.memberRows, memberRow{group: fmt.Sprintf("MEMBERS — %d", len(users))})
+		c.memberRows = append(c.memberRows, memberRow{group: fmt.Sprintf("%s — %d", tr("Members"), len(users))})
 		for _, u := range users {
 			c.memberRows = append(c.memberRows, memberRow{member: &discord.Member{User: u}})
 		}
@@ -108,7 +110,7 @@ func (c *chatView) rebuildMembers() {
 				if g.Count == 0 {
 					g.Count = counts[g.ID]
 				}
-				c.memberRows = append(c.memberRows, memberRow{group: c.groupName(ch.GuildID, g)})
+				c.memberRows = append(c.memberRows, memberRow{group: c.groupName(ch.GuildID, g), groupLook: c.groupLook(ch.GuildID, g.ID)})
 			case item.Member != nil:
 				m := item.Member.Member
 				p := item.Member.Presence
@@ -158,31 +160,43 @@ func (c *chatView) demoMembers(guildID discord.GuildID) {
 		slices.SortFunc(ms, func(a, b discord.Member) int {
 			return strings.Compare(strings.ToLower(cmp.Or(a.Nick, a.User.DisplayOrUsername())), strings.ToLower(cmp.Or(b.Nick, b.User.DisplayOrUsername())))
 		})
-		c.memberRows = append(c.memberRows, memberRow{group: c.groupName(guildID, gateway.GuildMemberListGroup{ID: k, Count: uint64(len(ms))})})
+		c.memberRows = append(c.memberRows, memberRow{group: c.groupName(guildID, gateway.GuildMemberListGroup{ID: k, Count: uint64(len(ms))}), groupLook: c.groupLook(guildID, k)})
 		for i := range ms {
 			c.memberRows = append(c.memberRows, memberRow{member: &ms[i]})
 		}
 	}
 }
 
+// groupName is the title of a group of the member list, its role's name as
+// written, as Discord shows it, and how many are in it.
 func (c *chatView) groupName(guildID discord.GuildID, g gateway.GuildMemberListGroup) string {
-	name := "MEMBERS"
+	name := tr("Members")
 	switch g.ID {
 	case "online":
-		name = "ONLINE"
+		name = tr("Online")
 	case "offline":
-		name = "OFFLINE"
+		name = tr("Offline")
 	default:
 		if id, err := discord.ParseSnowflake(g.ID); err == nil {
 			if role, err := c.st.Cabinet.Role(guildID, discord.RoleID(id)); err == nil {
-				name = strings.ToUpper(role.Name)
-				if role.UnicodeEmoji != "" {
-					name = role.UnicodeEmoji + " " + name
-				}
+				name = role.Name
 			}
 		}
 	}
 	return fmt.Sprintf("%s — %d", name, g.Count)
+}
+
+// groupLook is the icon of the role of a group of the member list, if any.
+func (c *chatView) groupLook(guildID discord.GuildID, groupID string) roleLook {
+	id, err := discord.ParseSnowflake(groupID)
+	if err != nil {
+		return roleLook{}
+	}
+	role, err := c.st.Cabinet.Role(guildID, discord.RoleID(id))
+	if err != nil {
+		return roleLook{}
+	}
+	return roleLook{iconRole: role.ID, icon: role.Icon, emoji: role.UnicodeEmoji}
 }
 
 func (c *chatView) layoutMembers(gtx layout.Context) layout.Dimensions {
@@ -203,8 +217,20 @@ func (c *chatView) layoutMembers(gtx layout.Context) layout.Dimensions {
 			if i == 0 {
 				top = 16
 			}
-			return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(8), Top: top, Bottom: unit.Dp(4)}.Layout(gtx,
-				oneLine(bold(label(th, 12, colorMuted, r.group))).Layout)
+			// As Discord's: the role's icon, then its name as written.
+			return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(8), Top: top, Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !r.groupLook.hasIcon() {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return c.roleIcon(gtx, r.groupLook, 16)
+						})
+					}),
+					layout.Flexed(1, oneLine(label(th, 14, colorMuted, r.group)).Layout),
+				)
+			})
 		}
 		m := r.member
 		status := c.status(guildID, m.User.ID)
@@ -260,7 +286,7 @@ func (c *chatView) layoutMembers(gtx layout.Context) layout.Dimensions {
 							// The crown, platforms and timeout go right after the name,
 							// which leaves them the room they take.
 							return nameWithMarks(gtx, func(gtx layout.Context) layout.Dimensions {
-								return c.layoutMemberName(gtx, m, guildID, label(th, 15, col, name), look)
+								return c.layoutMemberName(gtx, m, guildID, label(th, 16, col, name), look)
 							}, func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.layoutStaffTag(gtx, guildID, m.User.ID) }),
@@ -306,7 +332,7 @@ func (c *chatView) memberItem(gtx layout.Context, m *discord.Member, w func(gtx 
 		return layout.Background{}.Layout(gtx,
 			func(gtx layout.Context) layout.Dimensions {
 				size := image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Min.Y)
-				rr := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(4))
+				rr := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8))
 				if col := m.User.Collectibles; col != nil && col.Nameplate != nil && col.Nameplate.Asset != "" {
 					// One size for every width: the image is loaded once and
 					// scaled, so that resizing the pane does not reload it.

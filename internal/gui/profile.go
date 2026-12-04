@@ -167,12 +167,26 @@ type profileView struct {
 	mutualClicks                      map[discord.Snowflake]*widget.Clickable
 	scroll                            widget.List
 	bio                               widget.Selectable
+	// popout is Discord's small profile, by what was clicked at anchor:
+	// beside the member list when fromSide, else beside the pointer. Its
+	// name, fullBtn, opens the full profile in the middle.
+	popout   bool
+	anchor   image.Point
+	fromSide bool
+	fullBtn  widget.Clickable
 }
 
 // openProfile shows the card of user, as a member of guildID if valid.
 func (c *chatView) openProfile(user discord.User, guildID discord.GuildID) {
 	p := &profileView{user: user, guildID: guildID, self: user.ID == c.me.ID, loading: true, opened: time.Now()}
 	p.scroll.Axis = layout.Vertical
+	// Others' profiles open small, by where they were clicked, as on
+	// Discord; the user's own opens by the user panel.
+	if !p.self {
+		p.popout = true
+		p.anchor = c.pointerAt
+		p.fromSide = p.anchor.In(c.cols.side)
+	}
 	c.profile = p
 
 	key := profileKey{user.ID, guildID}
@@ -254,6 +268,10 @@ func (c *chatView) updateProfile(gtx layout.Context) {
 	if p.backdrop.Clicked(gtx) || p.closeBtn.Clicked(gtx) {
 		c.profile = nil
 		return
+	}
+	if p.fullBtn.Clicked(gtx) && p.popout {
+		p.popout = false
+		p.scroll.Position = layout.Position{}
 	}
 	if p.avatarBtn.Clicked(gtx) {
 		c.openAvatar(p.user, p.guildID)
@@ -404,7 +422,7 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	// Clicking outside the card closes it.
 	p.backdrop.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		if !p.self {
+		if !p.self && !p.popout {
 			paint.FillShape(gtx.Ops, withAlpha(rgb(0x000000), 0x99), clip.Rect{Max: size}.Op())
 		}
 		return layout.Dimensions{Size: size}
@@ -412,6 +430,9 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 
 	margin := gtx.Dp(12)
 	cardW := min(gtx.Dp(340), size.X-2*margin)
+	if p.popout {
+		cardW = min(gtx.Dp(300), size.X-2*margin)
+	}
 	bottom := size.Y - margin
 	if p.self && !c.userPanelTop() {
 		bottom = c.channelsRect(gtx).Max.Y - gtx.Dp(60)
@@ -423,9 +444,22 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 	call := macro.Stop()
 
 	pos := image.Pt((size.X-cardW)/2, (size.Y-dims.Size.Y)/2)
-	if p.self {
+	switch {
+	case p.self:
 		// By the user panel.
 		pos = c.selfCardAt(gtx, cardW, dims.Size.Y)
+	case p.popout:
+		// Left of the member list, or right of what was clicked, or
+		// left of it where there is no room, its top by the click.
+		gap := gtx.Dp(8)
+		x := p.anchor.X + gap*2
+		if p.fromSide {
+			x = c.cols.side.Min.X - cardW - gap
+		} else if x+cardW > size.X-margin {
+			x = p.anchor.X - cardW - gap*2
+		}
+		y := p.anchor.Y - gtx.Dp(24)
+		pos = image.Pt(min(max(x, margin), max(size.X-cardW-margin, margin)), min(max(y, margin), max(size.Y-dims.Size.Y-margin, margin)))
 	}
 	t := op.Offset(pos).Push(gtx.Ops)
 	call.Add(gtx.Ops)
@@ -538,7 +572,8 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 		}
 	}
 	bannerH := gtx.Dp(64)
-	if bannerURL != "" {
+	if bannerURL != "" || p.popout {
+		// The small profile's banner is as tall with a color only.
 		bannerH = width * 10 / 28
 	}
 
@@ -573,7 +608,11 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 				if !c.u.app.NoBannerDownload {
 					s := gtx.Dp(28)
 					left := gtx.Dp(8)
-					if !p.self {
+					switch {
+					case p.popout:
+						// Left of the round buttons.
+						left = gtx.Dp(92)
+					case !p.self:
 						left = gtx.Dp(44)
 					}
 					t := op.Offset(image.Pt(width-s-left, gtx.Dp(8))).Push(gtx.Ops)
@@ -625,7 +664,41 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 				t.Pop()
 			}
 
-			if !p.self {
+			if p.popout {
+				// Over the small profile's banner, round buttons as Discord's:
+				// friends and more.
+				s := gtx.Dp(32)
+				x := width - s - gtx.Dp(12)
+				round := func(click *widget.Clickable, ic *widget.Icon, col colorT) {
+					t := op.Offset(image.Pt(x, gtx.Dp(12))).Push(gtx.Ops)
+					bgtx := gtx
+					bgtx.Constraints = layout.Exact(image.Pt(s, s))
+					click.Layout(bgtx, func(gtx layout.Context) layout.Dimensions {
+						pointer.CursorPointer.Add(gtx.Ops)
+						a := uint8(0x99)
+						if click.Hovered() {
+							a = 0xd0
+						}
+						paint.FillShape(gtx.Ops, withAlpha(rgb(0x000000), a), clip.Ellipse(image.Rect(0, 0, s, s)).Op(gtx.Ops))
+						return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 18, col) })
+					})
+					t.Pop()
+					x -= s + gtx.Dp(8)
+				}
+				round(&p.more, iconMore, colorHeader)
+				if rel := c.relationship(user.ID); rel != discord.BlockedRelationship && !user.Bot {
+					ic, col := iconMenuInvite, colorHeader
+					switch rel {
+					case discord.FriendRelationship:
+						ic, col = iconFriends, colorGreen
+					case discord.SentFriendRequest:
+						ic, col = iconPending, colorMuted
+					case discord.IncomingFriendRequest:
+						ic, col = iconCheck, colorGreen
+					}
+					round(&p.friend, ic, col)
+				}
+			} else if !p.self {
 				// A round close button over the banner.
 				s := gtx.Dp(28)
 				t := op.Offset(image.Pt(width-s-gtx.Dp(8), gtx.Dp(8))).Push(gtx.Ops)
@@ -663,12 +736,27 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 	children = append(children,
 		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 		section(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return styledName(gtx, bold(label(th, 20, colorHeader, name)), user, roleLook{})
-				}),
-				layout.Rigid(c.linkcordBadge(user.ID, 20)),
-			)
+			nameRow := func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						dims := styledName(gtx, bold(label(th, 20, colorHeader, name)), user, roleLook{})
+						if p.popout && p.fullBtn.Hovered() {
+							// Underlined, as a link to the full profile.
+							paint.FillShape(gtx.Ops, colorHeader, clip.Rect{Min: image.Pt(0, dims.Size.Y-gtx.Dp(2)), Max: image.Pt(dims.Size.X, dims.Size.Y-gtx.Dp(1))}.Op())
+						}
+						return dims
+					}),
+					layout.Rigid(c.linkcordBadge(user.ID, 20)),
+				)
+			}
+			if !p.popout {
+				return nameRow(gtx)
+			}
+			// The small profile's name opens the full one.
+			return p.fullBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				pointer.CursorPointer.Add(gtx.Ops)
+				return nameRow(gtx)
+			})
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 		section(func(gtx layout.Context) layout.Dimensions {
@@ -737,8 +825,9 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 		)
 	}
 
-	// The accounts linked, and the games of the profile's widgets.
-	if d := p.data; d != nil {
+	// The accounts linked, and the games of the profile's widgets, in the
+	// full profile only, as on Discord.
+	if d := p.data; d != nil && !p.popout {
 		if len(d.ConnectedAccounts) > 0 {
 			children = append(children,
 				layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
@@ -774,10 +863,13 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 		)
 	}
 
-	// Since when.
+	// Since when, in the full profile.
 	children = append(children,
 		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 		section(func(gtx layout.Context) layout.Dimensions {
+			if p.popout {
+				return layout.Dimensions{}
+			}
 			rows := []layout.FlexChild{
 				layout.Rigid(bold(label(th, 12, colorText, "Member since")).Layout),
 				layout.Rigid(label(th, 13, colorText, formatDate(user.CreatedAt())).Layout),
@@ -815,9 +907,14 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 	// Roles in the server.
 	if p.guildID.IsValid() {
 		if m, err := c.st.Cabinet.Member(p.guildID, user.ID); err == nil && len(m.RoleIDs) > 0 {
+			// The small profile shows the chips alone.
+			if !p.popout {
+				children = append(children,
+					layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+					section(bold(label(th, 12, colorText, "Roles")).Layout),
+				)
+			}
 			children = append(children,
-				layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
-				section(bold(label(th, 12, colorText, "Roles")).Layout),
 				layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
 				section(func(gtx layout.Context) layout.Dimensions { return c.layoutRoles(gtx, p.guildID, m.RoleIDs) }),
 			)
@@ -826,7 +923,24 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 
 	// Actions.
 	children = append(children, layout.Rigid(layout.Spacer{Height: unit.Dp(14)}.Layout))
-	if !p.self {
+	if p.popout {
+		// The small profile ends with a box to message them, as Discord's,
+		// which opens the conversation.
+		children = append(children, section(func(gtx layout.Context) layout.Dimensions {
+			return p.message.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				pointer.CursorPointer.Add(gtx.Ops)
+				bg := withAlpha(rgb(0x000000), 0x40)
+				if p.message.Hovered() {
+					bg = withAlpha(rgb(0x000000), 0x60)
+				}
+				return roundedOutlined(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return layout.Inset{Left: unit.Dp(12), Right: unit.Dp(12), Top: unit.Dp(12), Bottom: unit.Dp(12)}.Layout(gtx,
+						oneLine(label(th, 14, colorMuted, tr("Message @")+user.Username)).Layout)
+				})
+			})
+		}))
+	} else if !p.self {
 		rel := c.relationship(user.ID)
 		children = append(children, section(func(gtx layout.Context) layout.Dimensions {
 			main := func(gtx layout.Context) layout.Dimensions {
