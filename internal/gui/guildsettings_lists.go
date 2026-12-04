@@ -620,15 +620,21 @@ func (c *chatView) roleRows() []layout.Widget {
 				if l.everyone.Hovered() {
 					bg = colorHover
 				}
-				return rounded(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
+				// Outlined, its icon in a circle, as Discord's.
+				return roundedOutlined(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return layout.UniformInset(unit.Dp(16)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconMembers, 24, colorText) }),
-							layout.Rigid(layout.Spacer{Width: unit.Dp(14)}.Layout),
-							layout.Flexed(1, stacked(bold(label(th, 15, colorHeader, "Default Permissions")).Layout,
-								label(th, 13, colorMuted, "@everyone · applies to all server members").Layout)),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconChevron, 20, colorMuted) }),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								d := gtx.Dp(32)
+								paint.FillShape(gtx.Ops, withAlpha(colorText, 0x14), clip.Ellipse(image.Rect(0, 0, d, d)).Op(gtx.Ops))
+								gtx.Constraints = layout.Exact(image.Pt(d, d))
+								return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return dcIconSetMembers.Layout(gtx, 18, colorText) })
+							}),
+							layout.Rigid(layout.Spacer{Width: unit.Dp(16)}.Layout),
+							layout.Flexed(1, stacked(medium(label(th, 16, colorHeader, "Default Permissions")).Layout,
+								label(th, 12, colorMuted, "@everyone · applies to all server members").Layout)),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconChevron, 24, colorText) }),
 						)
 					})
 				})
@@ -648,10 +654,11 @@ func (c *chatView) roleRows() []layout.Widget {
 		settingsText(th, "Members use the color of the highest role they have on this list. Drag roles to reorder them."),
 		layout.Spacer{Height: unit.Dp(12)}.Layout,
 		func(gtx layout.Context) layout.Dimensions {
-			h := func(t string) layout.Widget { return bold(label(th, 12, colorMuted, t)).Layout }
-			return tableRow(gtx, []float32{3, 1, 1}, h(fmt.Sprintf("ROLES — %d", len(all))), h("MEMBERS"), h(""))
+			// As Discord's: "Roles: 12" and "Members", over a line.
+			h := func(t string) layout.Widget { return medium(label(th, 14, colorHeader, t)).Layout }
+			return tableRow(gtx, []float32{3, 1, 1}, h(fmt.Sprintf("%s: %d", tr("Roles"), len(all))), h(tr("Members")), h(""))
 		},
-		gap(6),
+		layout.Spacer{Height: unit.Dp(8)}.Layout,
 	}
 	for i, r := range all {
 		if q != "" && !strings.Contains(strings.ToLower(r.Name), q) {
@@ -665,22 +672,36 @@ func (c *chatView) roleRows() []layout.Widget {
 			col = rgb(uint32(r.Color))
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			dims := layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			// Each role over a thin line, as Discord's: its icon, its name in
+			// medium, a lock when it cannot be edited, and its members.
+			line := image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(1), 1))
+			paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Rect{Max: line}.Op())
+			dims := layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return tableRow(gtx, []float32{3, 1, 1},
 					func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconMenuPrivacy, 22, col) }),
 							layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								if editable {
-									return layout.Dimensions{}
-								}
-								return label(th, 13, colorMuted, "🔒").Layout(gtx)
+							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+									layout.Rigid(oneLine(medium(label(th, 16, colorHeader, r.Name))).Layout),
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										if editable {
+											return layout.Dimensions{}
+										}
+										return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconLock, 16, colorMuted) })
+									}),
+								)
 							}),
-							layout.Flexed(1, oneLine(bold(label(th, 14, colorHeader, r.Name))).Layout),
 						)
 					},
-					label(th, 14, colorText, fmt.Sprintf("%d 👤", count[r.ID])).Layout,
+					func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(label(th, 16, colorText, fmt.Sprint(count[r.ID])).Layout),
+							layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return dcIconSetServerProfile.Layout(gtx, 18, colorMuted) }),
+						)
+					},
 					func(gtx layout.Context) layout.Dimensions {
 						ic := iconMenuEdit
 						if !editable {
@@ -705,14 +726,15 @@ func (c *chatView) roleRows() []layout.Widget {
 func squareButton(gtx layout.Context, click *widget.Clickable, ic *widget.Icon) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		bg := colorSidebar
+		// 40 square, gray, as Discord's.
+		bg := colorSelected
 		if click.Hovered() {
-			bg = colorHover
+			bg = lighten(bg)
 		}
-		size := image.Pt(gtx.Dp(38), gtx.Dp(36))
+		size := image.Pt(gtx.Dp(40), gtx.Dp(40))
 		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Op(gtx.Ops))
 		gtx.Constraints = layout.Exact(size)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 18, colorHeader) })
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 20, colorHeader) })
 	})
 }
 
