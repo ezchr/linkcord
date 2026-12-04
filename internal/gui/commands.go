@@ -33,11 +33,14 @@ const (
 type appCommand struct {
 	ID            discord.Snowflake `json:"id"`
 	ApplicationID discord.Snowflake `json:"application_id"`
-	Version       string            `json:"version"`
-	Type          int               `json:"type"`
-	Name          string            `json:"name"`
-	Description   string            `json:"description"`
-	Options       []cmdOption       `json:"options"`
+	// GuildID is the server a command was made for alone; Discord's client
+	// sends it with the command, without which Discord does not find it.
+	GuildID     discord.Snowflake `json:"guild_id"`
+	Version     string            `json:"version"`
+	Type        int               `json:"type"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Options     []cmdOption       `json:"options"`
 	// raw is the command as Discord gave it, which the interaction sends
 	// back.
 	raw json.RawMessage
@@ -97,24 +100,39 @@ func (c *chatView) commandsFor(ch *discord.Channel) *cmdIndex {
 	c.cmdIndexes[key] = ix
 	if c.demo {
 		ix.loading = false
+		ix.entries = demoCommands()
 		return ix
 	}
+	guild := ch.GuildID.IsValid()
 	go func() {
-		res, err := c.st.Client.RequestJSON[struct {
-			Applications []cmdApp         `json:"applications"`
+		type index struct {
+			Applications []cmdApp          `json:"applications"`
 			Commands     []json.RawMessage `json:"application_commands"`
-		}]("GET", url)
+		}
+		res, err := c.st.Client.RequestJSON[index]("GET", url)
+		if err == nil && guild {
+			// In a server, Discord also offers the commands of the apps the
+			// user added to their account, after the server's.
+			if mine, err := c.st.Client.RequestJSON[index]("GET", api.EndpointMe+"/application-command-index"); err == nil {
+				res.Applications = append(res.Applications, mine.Applications...)
+				res.Commands = append(res.Commands, mine.Commands...)
+			}
+		}
 		var entries []*cmdEntry
 		if err == nil {
 			apps := make(map[discord.Snowflake]cmdApp)
 			for _, a := range res.Applications {
-				apps[a.ID] = a
+				if _, ok := apps[a.ID]; !ok {
+					apps[a.ID] = a
+				}
 			}
+			seen := make(map[discord.Snowflake]bool)
 			for _, raw := range res.Commands {
 				cmd := new(appCommand)
-				if json.Unmarshal(raw, cmd) != nil || cmd.Type != 1 {
-					continue // only the slash commands, not the menus'
+				if json.Unmarshal(raw, cmd) != nil || cmd.Type != 1 || seen[cmd.ID] {
+					continue // only the slash commands, not the menus', once
 				}
+				seen[cmd.ID] = true
 				cmd.raw = raw
 				entries = append(entries, flattenCommand(cmd, apps[cmd.ApplicationID])...)
 			}
@@ -130,6 +148,22 @@ func (c *chatView) commandsFor(ch *discord.Channel) *cmdIndex {
 		})
 	}()
 	return ix
+}
+
+// demoCommands are the demo's slash commands, of two apps, to see the list.
+func demoCommands() []*cmdEntry {
+	music := cmdApp{ID: 501, Name: "Music Bot"}
+	stats := cmdApp{ID: 502, Name: "Stats bot"}
+	cmd := func(app cmdApp, id discord.Snowflake, name, desc string, opts ...cmdOption) []*cmdEntry {
+		return flattenCommand(&appCommand{ID: id, ApplicationID: app.ID, Type: 1, Name: name, Description: desc, Options: opts}, app)
+	}
+	var out []*cmdEntry
+	out = append(out, cmd(music, 601, "play", "Play a song or add it to the queue", cmdOption{Type: optString, Name: "song", Required: true}, cmdOption{Type: optBoolean, Name: "next"})...)
+	out = append(out, cmd(music, 602, "queue", "Show the songs coming up")...)
+	out = append(out, cmd(music, 603, "skip", "Skip the song playing", cmdOption{Type: optInteger, Name: "count"})...)
+	out = append(out, cmd(stats, 604, "stats", "How the server did this week", cmdOption{Type: optUser, Name: "member"}, cmdOption{Type: optChannel, Name: "channel"})...)
+	out = append(out, cmd(stats, 605, "top", "The most active members")...)
+	return out
 }
 
 // flattenCommand makes a line for the command, or one for each of its
@@ -258,7 +292,7 @@ func (c *chatView) commandOptions(e *cmdEntry, rest string) ([]map[string]any, e
 	}
 	var found []at
 	for _, o := range e.opts {
-		for _, m := range regexp.MustCompile(`(^|\s)` + regexp.QuoteMeta(o.Name) + `:`).FindAllStringIndex(rest, -1) {
+		for _, m := range regexp.MustCompile(`(^|\s)`+regexp.QuoteMeta(o.Name)+`:`).FindAllStringIndex(rest, -1) {
 			found = append(found, at{o.Name, m[0], m[1]})
 		}
 	}
@@ -391,6 +425,9 @@ func (c *chatView) sendCommand(e *cmdEntry, rest string) {
 			"attachments":         []any{},
 		},
 		"analytics_location": "slash_ui",
+	}
+	if e.cmd.GuildID.IsValid() {
+		body["data"].(map[string]any)["guild_id"] = e.cmd.GuildID.String()
 	}
 	if ch.GuildID.IsValid() {
 		body["guild_id"] = ch.GuildID.String()

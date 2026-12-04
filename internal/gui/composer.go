@@ -111,8 +111,10 @@ type composerState struct {
 	mentions map[string]string
 	// cmd is the slash command picked from the list, sent as such.
 	cmd *cmdEntry
-	// commands is whether the list shows slash commands, not mentions.
-	commands bool
+	// commands is whether the list shows slash commands, not mentions;
+	// appClicks are the apps' icons at its left, which go to their commands.
+	commands  bool
+	appClicks map[discord.Snowflake]*widget.Clickable
 
 	emoji *emojiPicker
 	// pasted receives the text of the clipboard pasted in the box.
@@ -854,6 +856,9 @@ func (c *chatView) layoutMentions(gtx layout.Context) layout.Dimensions {
 	th := c.u.th
 	cs := &c.comp
 	cs.mentionList.Axis = layout.Vertical
+	if cs.commands {
+		return c.layoutCommandList(gtx)
+	}
 	// As tall as its items, up to eight of them.
 	rowH := gtx.Dp(36)
 	gtx.Constraints.Max.Y = min(gtx.Constraints.Max.Y, rowH*min(len(cs.mentionItems), 8)+gtx.Dp(44))
