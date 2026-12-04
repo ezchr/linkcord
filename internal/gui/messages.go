@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -462,10 +463,14 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 						if cl.Clicked(gtx) {
 							c.jumpToMessage(ref.ID)
 						}
-						return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						dims := cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							pointer.CursorPointer.Add(gtx.Ops)
-							return c.layoutReply(gtx, *ref)
+							return c.layoutReply(gtx, *ref, cl.Hovered())
 						})
+						// The click area clips what it holds, and the line
+						// reaches out to the avatar, left of it.
+						replySpine(gtx, dims.Size.Y-gtx.Dp(4))
+						return dims
 					}))
 				}
 				if !grouped {
@@ -688,35 +693,69 @@ func (c *chatView) selectable(id discord.MessageID) *widget.Selectable {
 	return s
 }
 
-func (c *chatView) layoutReply(gtx layout.Context, ref discord.Message) layout.Dimensions {
+// layoutReply is the line above a reply that quotes the message it answers,
+// as on Discord: the author's avatar, their name in their role's style, their
+// server tag, and the start of the message, which brightens under the
+// pointer. replySpine joins it to the avatar below.
+func (c *chatView) layoutReply(gtx layout.Context, ref discord.Message, hovered bool) layout.Dimensions {
 	th := c.u.th
-	name := c.memberName(c.selChannel.GuildID, ref.Author.ID, nil)
+	guildID := c.selChannel.GuildID
+	name := c.memberName(guildID, ref.Author.ID, nil)
 	snippet := strings.ReplaceAll(c.renderContent(ref), "\n", " ")
 	if snippet == "" && len(ref.Attachments) > 0 {
-		snippet = "Attachment"
+		snippet = "Click to see attachment"
 	}
-	// The quote keeps the author's color and the text's, a little darker,
-	// with their avatar, as on Discord.
-	guildID := c.selChannel.GuildID
+	look := c.memberRoleLook(guildID, ref.Author.ID)
 	nameColor := colorHeader
-	if guildID.IsValid() {
-		if col, ok := c.memberColor(guildID, ref.Author.ID); ok && col != 0 && col != discord.NullColor {
-			nameColor = rgb(uint32(col))
-		}
+	if look.colored() {
+		nameColor = rgb(uint32(look.color))
+	}
+	textColor := darker(colorText)
+	if hovered {
+		textColor = colorText
 	}
 	return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconReply, 14, colorMuted) }),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return c.u.picture(gtx, c.authorAvatarURL(guildID, ref.Author), 16, colorFor(uint64(ref.Author.ID)), name, -1)
 			}),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-			layout.Rigid(oneLine(bold(label(th, 13, darker(nameColor), "@"+name))).Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return styledName(gtx, oneLine(bold(label(th, 14, nameColor, "@"+name))), ref.Author, look)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				pg := ref.Author.PrimaryGuild
+				if pg == nil || !pg.Enabled || pg.Tag == "" {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return c.guildTagChip(gtx, pg.GuildID, pg.Badge, pg.Tag)
+				})
+			}),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-			layout.Flexed(1, oneLine(label(th, 13, darker(colorText), snippet)).Layout),
+			layout.Flexed(1, oneLine(label(th, 14, textColor, snippet)).Layout),
 		)
 	})
+}
+
+// replySpine draws the curved line that joins a reply's quote to the avatar
+// under it: from the avatar's middle, 36 dp left of the quote, up to the
+// middle of the quote's line of height h, and right to the quote.
+func replySpine(gtx layout.Context, h int) {
+	w := float32(gtx.Dp(2))
+	r := float32(gtx.Dp(6))
+	x0 := float32(-gtx.Dp(36)) + w/2
+	x1 := float32(-gtx.Dp(4))
+	mid := float32(h)/2 + w/2
+	bottom := float32(h + gtx.Dp(4) - gtx.Dp(2))
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	p.MoveTo(f32.Pt(x0, bottom))
+	p.LineTo(f32.Pt(x0, mid+r))
+	p.QuadTo(f32.Pt(x0, mid), f32.Pt(x0+r, mid))
+	p.LineTo(f32.Pt(x1, mid))
+	// The muted gray, half seen, is Discord's gray of the line on any theme.
+	paint.FillShape(gtx.Ops, withAlpha(colorMuted, 0x80), clip.Stroke{Path: p.End(), Width: w}.Op())
 }
 
 // darker dims a color a little, for quoted text.
