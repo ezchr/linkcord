@@ -8,6 +8,7 @@ import (
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -45,7 +46,9 @@ const (
 // guildMenu is the menu that opens from the server's name, over its
 // channels, as Discord's.
 type guildMenu struct {
-	btn     widget.Clickable
+	btn widget.Clickable
+	// invite is the header's button that copies an invite, as Discord's.
+	invite  widget.Clickable
 	guildID discord.GuildID
 	page    int
 	// open reports whether the menu open is this one.
@@ -74,26 +77,30 @@ func (c *chatView) layoutGuildHeader(gtx layout.Context, title string) layout.Di
 			c.openGuildMenu(c.selGuild, c.cols.channels.Min.Add(image.Pt(gtx.Dp(8), gtx.Dp(52))))
 		}
 	}
+	if gm.invite.Clicked(gtx) {
+		if ch, ok := c.inviteChannel(c.selGuild); ok {
+			c.copyInvite(ch)
+		}
+	}
 	height := gtx.Dp(48)
 	size := image.Pt(gtx.Constraints.Max.X, height)
 	gtx.Constraints = layout.Exact(size)
-	return gm.btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	dims := gm.btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		if gm.btn.Hovered() || gm.open {
 			paint.FillShape(gtx.Ops, colorHover, clip.Rect{Max: size}.Op())
 		}
-		paint.FillShape(gtx.Ops, colorServers, clip.Rect{Min: image.Pt(0, height-1), Max: size}.Op())
-		layout.Inset{Left: unit.Dp(16), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		// A thin line under it, as Discord's.
+		paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Min: image.Pt(0, height-1), Max: size}.Op())
+		// As Discord's: the name with its arrow right after it.
+		layout.Inset{Left: unit.Dp(16), Right: unit.Dp(48)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						// The members online and in all, small, under the name.
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(oneLine(bold(label(th, 16, colorHeader, title))).Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return c.layoutGuildCounts(gtx, c.selGuild)
-							}))
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Max.X = max(gtx.Constraints.Max.X-gtx.Dp(22), 0)
+						return oneLine(bold(label(th, 16, colorHeader, title))).Layout(gtx)
 					}),
+					layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						ic := iconMenuDown
 						if gm.open {
@@ -106,6 +113,14 @@ func (c *chatView) layoutGuildHeader(gtx layout.Context, title string) layout.Di
 		})
 		return layout.Dimensions{Size: size}
 	})
+	// The invite at the right, over the header's click.
+	if _, ok := c.inviteChannel(c.selGuild); ok {
+		b := gtx.Dp(32)
+		t := op.Offset(image.Pt(size.X-b-gtx.Dp(8), (height-b)/2)).Push(gtx.Ops)
+		svgButton(gtx, &gm.invite, dcIconInvitePeople, colorMuted, colorHeader)
+		t.Pop()
+	}
+	return dims
 }
 
 // openGuildMenu opens the menu of the server guildID at pos.

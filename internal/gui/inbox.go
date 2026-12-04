@@ -426,7 +426,7 @@ func (c *chatView) layoutInboxButton(gtx layout.Context) layout.Dimensions {
 	n := c.inboxUnseenCount()
 	return layout.Stack{Alignment: layout.NE}.Layout(gtx,
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-			return iconButton(gtx, &b.btn, iconInbox, col, colorHeader)
+			return svgButton(gtx, &b.btn, dcIconInbox, col, colorHeader)
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			if n == 0 {

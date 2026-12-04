@@ -145,8 +145,7 @@ func (c *chatView) layoutPinsButton(gtx layout.Context) layout.Dimensions {
 	if p.open {
 		col = colorHeader
 	}
-	_ = col
-	return glyphButton(gtx, &p.btn, p.open, pinGlyph, colorChat)
+	return svgButton(gtx, &p.btn, dcIconPin, col, colorHeader)
 }
 
 // layoutPins draws the pinned messages under the header, at the right.

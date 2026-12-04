@@ -249,17 +249,24 @@ func (c *chatView) layoutSearchBox(gtx layout.Context) layout.Dimensions {
 	// message, the members and the inbox.
 	w = max(min(w, gtx.Constraints.Max.X-gtx.Dp(108)), 0)
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
+	// As Discord's: outlined, rounded by 8, 32 high, its magnifier at the
+	// right.
 	return layout.Inset{Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return rounded(gtx, colorServers, 6, func(gtx layout.Context) layout.Dimensions {
+		return roundedOutlined(gtx, colorServers, 8, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(6), Top: unit.Dp(5), Bottom: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.Y = gtx.Dp(32)
+			return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						e := material.Editor(th, &s.ed, tr(hint))
-						e.TextSize, e.Color, e.HintColor = 14, colorText, colorMuted
-						return e.Layout(gtx)
+						return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
+							e := material.Editor(th, &s.ed, tr(hint))
+							e.TextSize, e.Color, e.HintColor = 14, colorText, colorMuted
+							return e.Layout(gtx)
+						})
 					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconSearch, 18, colorMuted) }),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return vcenter(gtx, func(gtx layout.Context) layout.Dimensions { return dcIconSearch.Layout(gtx, 16, colorMuted) })
+					}),
 				)
 			})
 		})

@@ -903,7 +903,7 @@ var spanish = map[string]string{
 	"Screens": "Pantallas",
 	"Script copied!": "¡Script copiado!",
 	"Search": "Buscar",
-	"Search ": "Buscar en ",
+	"Search ": "Buscar ",
 	"Search GIFs": "Buscar GIF",
 	"Search Roles": "Buscar roles",
 	"Search bans by user ID or username": "Buscar baneos por ID o nombre de usuario",

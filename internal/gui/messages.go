@@ -77,7 +77,8 @@ func (c *chatView) chatHeader(gtx layout.Context, title string) layout.Dimension
 	height := gtx.Dp(48)
 	size := image.Pt(gtx.Constraints.Max.X, height)
 	gtx.Constraints = layout.Exact(size)
-	paint.FillShape(gtx.Ops, colorServers, clip.Rect{Min: image.Pt(0, height-1), Max: size}.Op())
+	// A thin line under it, as Discord's.
+	paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Min: image.Pt(0, height-1), Max: size}.Op())
 	ch := c.selChannel
 	layout.Inset{Left: unit.Dp(16), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -86,6 +87,14 @@ func (c *chatView) chatHeader(gtx layout.Context, title string) layout.Dimension
 				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 					if isThread(ch.Type) {
 						return c.layoutThreadTitle(gtx, *ch)
+					}
+					if name, ok := strings.CutPrefix(title, "# "); ok {
+						// A server's channel: Discord's icon, then its name.
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return dcIconText.Layout(gtx, 24, colorChannel) }),
+							layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+							layout.Rigid(oneLine(bold(label(th, 16, colorHeader, name))).Layout),
+						)
 					}
 					if ch.Type != discord.DirectMessage {
 						return oneLine(bold(label(th, 16, colorHeader, title))).Layout(gtx)
@@ -132,20 +141,10 @@ func (c *chatView) chatHeader(gtx layout.Context, title string) layout.Dimension
 						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout))
 				})
 			}),
+			// In Discord's order: pins, members, then the search box; after
+			// it, Linkcord's: the first message, the update and the inbox.
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, c.layoutThreadButtons)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return vcenter(gtx, c.layoutSearchBox)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				// To the first message of the channel.
-				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
-					return iconButton(gtx, &c.firstBtn, iconFirstMessage, colorMuted, colorHeader)
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return vcenter(gtx, c.layoutUpdateButton)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, c.layoutPinsButton)
@@ -158,7 +157,22 @@ func (c *chatView) chatHeader(gtx layout.Context, title string) layout.Dimension
 				if c.showMembers {
 					col = colorHeader
 				}
-				return iconButton(gtx, &c.membersToggle, iconMembers, col, colorHeader)
+				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
+					return svgButton(gtx, &c.membersToggle, dcIconMembers, col, colorHeader)
+				})
+			}),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return vcenter(gtx, c.layoutSearchBox)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				// To the first message of the channel.
+				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
+					return iconButton(gtx, &c.firstBtn, iconFirstMessage, colorMuted, colorHeader)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return vcenter(gtx, c.layoutUpdateButton)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return vcenter(gtx, c.layoutInboxButton)
