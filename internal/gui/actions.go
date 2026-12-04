@@ -73,6 +73,8 @@ type actionState struct {
 	hover, barOver discord.MessageID
 	buttons        map[actionKey]*widget.Clickable
 	reactions      map[reactionKey]*widget.Clickable
+	// quick are the quick reactions over messages and in their menus.
+	quick map[reactionKey]*widget.Clickable
 
 	// replyTo is the message the next one answers, and replyPing whether its
 	// author is notified.
@@ -113,6 +115,7 @@ func (a *actionState) reset() {
 	clear(a.tags)
 	clear(a.buttons)
 	clear(a.reactions)
+	clear(a.quick)
 }
 
 func (c *chatView) hoverTagsFor(id discord.MessageID) *hoverTags {
@@ -316,87 +319,6 @@ func (c *chatView) mentionsMe(m discord.Message) bool {
 	return false
 }
 
-// layoutToolbar draws the buttons of a message over its top right corner.
-func (c *chatView) layoutToolbar(gtx layout.Context, m discord.Message, row layout.Dimensions, tags *hoverTags) {
-	var kinds []actionKind
-	// A message someone deleted, kept here, can be changed or taken away
-	// on this screen, whoever wrote it, but not reacted or replied to.
-	gone := c.deleted.has(m.ID)
-	if c.canReact() && !gone {
-		kinds = append(kinds, actReact)
-	}
-	if c.canSendHere() && !gone {
-		kinds = append(kinds, actReply)
-	}
-	if c.canForward(m) {
-		kinds = append(kinds, actForward)
-	}
-	if ch := c.selChannel; ch != nil && !gone && m.Thread == nil && isRegular(m) && !isEphemeral(m) && c.canCreateThread(*ch) {
-		kinds = append(kinds, actThread)
-	}
-	if m.Author.ID == c.me.ID || c.u.app.EditOthers || gone {
-		kinds = append(kinds, actEdit)
-	}
-	if m.Content != "" {
-		kinds = append(kinds, actTranslate, actCopy)
-	}
-	if !gone && isRegular(m) && c.canPin() {
-		kinds = append(kinds, actPin)
-	}
-	if c.canDelete(m) || gone {
-		kinds = append(kinds, actDelete)
-	}
-	if len(kinds) == 0 {
-		return
-	}
-	for _, k := range kinds {
-		btn := c.actionButton(m.ID, k)
-		for {
-			click, ok := btn.Update(gtx)
-			if !ok {
-				break
-			}
-			c.runAction(gtx, m, k, click.Modifiers.Contain(key.ModShift))
-		}
-	}
-
-	macro := op.Record(gtx.Ops)
-	bgtx := gtx
-	bgtx.Constraints.Min = image.Point{}
-	dims := rounded(bgtx, colorChat, 6, func(gtx layout.Context) layout.Dimensions {
-		return layout.UniformInset(unit.Dp(2)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			var children []layout.FlexChild
-			for _, k := range kinds {
-				ic, hover := actionIcon(k)
-				btn := c.actionButton(m.ID, k)
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if k == actReact {
-						return glyphButton(gtx, btn, false, emojiGlyph, colorChat)
-					}
-					if k == actPin {
-						return glyphButton(gtx, btn, false, pinGlyph, colorChat)
-					}
-					return iconButton(gtx, btn, ic, colorMuted, hover)
-				}))
-			}
-			return layout.Flex{}.Layout(gtx, children...)
-		})
-	})
-	call := macro.Stop()
-
-	x := row.Size.X - dims.Size.X - gtx.Dp(16)
-	y := -gtx.Dp(16)
-	defer op.Offset(image.Pt(x, y)).Push(gtx.Ops).Pop()
-	border := image.Rectangle{Min: image.Pt(-1, -1), Max: dims.Size.Add(image.Pt(1, 1))}
-	paint.FillShape(gtx.Ops, colorServers, clip.UniformRRect(border, gtx.Dp(7)).Op(gtx.Ops))
-	call.Add(gtx.Ops)
-	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
-	pass := pointer.PassOp{}.Push(gtx.Ops)
-	event.Op(gtx.Ops, &tags.bar)
-	pass.Pop()
-	area.Pop()
-}
-
 func actionIcon(k actionKind) (*widget.Icon, colorT) {
 	switch k {
 	case actReact:
@@ -448,49 +370,6 @@ func (c *chatView) runAction(gtx layout.Context, m discord.Message, k actionKind
 			}
 		})
 	}
-}
-
-// openMessageMenu opens the menu of a right click on a message, with what
-// its toolbar does.
-func (c *chatView) openMessageMenu(m discord.Message) {
-	if c.messageIndex(m.ID) < 0 || isEphemeral(m) || c.act.editing == m.ID || c.msel.on {
-		return
-	}
-	gone := c.deleted.has(m.ID)
-	var items []menuItem
-	if !c.sel.empty() {
-		items = append(items, menuItem{text: "Copy", act: c.copySelection}, menuItem{sep: true})
-	}
-	if c.canSendHere() && !gone {
-		items = append(items, menuItem{text: "Reply", act: func() { c.startReply(m) }})
-	}
-	if c.canForward(m) {
-		items = append(items, menuItem{text: "Forward", act: func() { c.openForward([]discord.Message{m}, false) }})
-	}
-	if m.Content != "" {
-		text := c.renderContent(m)
-		items = append(items, menuItem{text: "Copy Text", act: func() {
-			c.copyText = text
-			c.showNotice("Text copied")
-		}})
-	}
-	if m.Author.ID == c.me.ID && !gone {
-		items = append(items, menuItem{text: "Edit Message", act: func() { c.startEdit(m) }})
-	}
-	if !gone {
-		items = append(items, menuItem{text: "Mark Unread", act: func() { c.markUnread(m) }})
-	}
-	if selectableMessage(m, gone) {
-		// Holding the button on a message does the same.
-		items = append(items, menuItem{text: "Select", act: func() { c.enterSelection(m) }})
-	}
-	if c.canDelete(m) || gone {
-		items = append(items, menuItem{sep: true}, menuItem{text: "Delete Message", col: colorRed, act: func() { c.askDelete(m, false) }})
-	}
-	if len(items) == 0 {
-		return
-	}
-	c.openMenu(c.pointerAt, 200, func() []menuItem { return items })
 }
 
 // Replies.
@@ -992,6 +871,9 @@ func (c *chatView) toggleReaction(id discord.MessageID, e discord.Emoji) {
 		return
 	}
 	applyReaction(m, e, add, true)
+	if add {
+		c.noteRecentReaction(e)
+	}
 	if c.demo {
 		return
 	}
