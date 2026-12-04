@@ -291,6 +291,11 @@ func isCommandReply(m discord.Message) bool {
 }
 
 func (c *chatView) layoutMessage(gtx layout.Context, i int) layout.Dimensions {
+	// The messages may have changed during the frame, under the list that
+	// counted them before.
+	if i < 0 || i >= len(c.messages) {
+		return layout.Dimensions{}
+	}
 	if len(c.echoes) > 0 && c.isEcho(c.messages[i].ID) {
 		defer paint.PushOpacity(gtx.Ops, 0.5).Pop()
 	}
@@ -461,7 +466,10 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 						// A click on the quote goes to the message it quotes.
 						cl := c.msgClick(m.ID, 10)
 						if cl.Clicked(gtx) {
-							c.jumpToMessage(ref.ID)
+							// After the frame: the jump changes the messages
+							// the list is being drawn from.
+							id := ref.ID
+							c.u.post(func() { c.jumpToMessage(id) })
 						}
 						dims := cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							pointer.CursorPointer.Add(gtx.Ops)
