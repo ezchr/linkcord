@@ -292,7 +292,7 @@ func (c *chatView) layoutPanelCard(gtx layout.Context) layout.Dimensions {
 	st := rr.Push(gtx.Ops)
 	call.Add(gtx.Ops)
 	st.Pop()
-	paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Stroke{Path: rr.Path(gtx.Ops), Width: float32(max(gtx.Dp(1), 1))}.Op())
+	hairline(gtx, dims.Size, gtx.Dp(8))
 	return dims
 }
 

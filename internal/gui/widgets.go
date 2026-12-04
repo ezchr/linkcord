@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -58,10 +59,44 @@ func rounded(gtx layout.Context, bg color.NRGBA, radius unit.Dp, w layout.Widget
 // write a message.
 func roundedOutlined(gtx layout.Context, bg color.NRGBA, radius unit.Dp, w layout.Widget) layout.Dimensions {
 	dims := rounded(gtx, bg, radius, w)
-	sw := max(gtx.Dp(1), 1)
-	r := image.Rectangle{Max: dims.Size}
-	paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(radius)).Path(gtx.Ops), Width: float32(sw)}.Op())
+	hairline(gtx, dims.Size, gtx.Dp(radius))
 	return dims
+}
+
+// hairline draws a line one pixel wide, whatever the scale, just inside a
+// box of size rounded by radius, as Discord's borders: sharp, not blurred
+// over two pixels as a line on the box's edge would be.
+func hairline(gtx layout.Context, size image.Point, radius int) {
+	x0, y0 := float32(0.5), float32(0.5)
+	x1, y1 := float32(size.X)-0.5, float32(size.Y)-0.5
+	r := min(float32(radius)-0.5, (x1-x0)/2, (y1-y0)/2)
+	r = max(r, 0)
+	// The handles of a quarter circle drawn as a cubic curve.
+	k := r * 0.5523
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	p.MoveTo(f32.Pt(x0+r, y0))
+	p.LineTo(f32.Pt(x1-r, y0))
+	p.CubeTo(f32.Pt(x1-r+k, y0), f32.Pt(x1, y0+r-k), f32.Pt(x1, y0+r))
+	p.LineTo(f32.Pt(x1, y1-r))
+	p.CubeTo(f32.Pt(x1, y1-r+k), f32.Pt(x1-r+k, y1), f32.Pt(x1-r, y1))
+	p.LineTo(f32.Pt(x0+r, y1))
+	p.CubeTo(f32.Pt(x0+r-k, y1), f32.Pt(x0, y1-r+k), f32.Pt(x0, y1-r))
+	p.LineTo(f32.Pt(x0, y0+r))
+	p.CubeTo(f32.Pt(x0, y0+r-k), f32.Pt(x0+r-k, y0), f32.Pt(x0+r, y0))
+	p.Close()
+	paint.FillShape(gtx.Ops, colorHairline(), clip.Stroke{Path: p.End(), Width: 1}.Op())
+}
+
+// colorHairline is the color of the thin lines round boxes and between
+// rows, as Discord's: the text's, faint, following the colors chosen.
+func colorHairline() colorT { return withAlpha(colorText, 0x14) }
+
+// hairRule is a line one pixel high across w, between rows.
+func hairRule(gtx layout.Context, w int) layout.Dimensions {
+	size := image.Pt(w, 1)
+	paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Max: size}.Op())
+	return layout.Dimensions{Size: size}
 }
 
 // label returns a text label of the given size and color.
@@ -205,10 +240,8 @@ func textField(gtx layout.Context, th *material.Theme, ed *widget.Editor, hint s
 	return layout.Stack{}.Layout(gtx,
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions { return textFieldBody(gtx, th, ed, hint) }),
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			r := image.Rectangle{Max: gtx.Constraints.Min}
-			w := max(gtx.Dp(1), 1)
-			paint.FillShape(gtx.Ops, colorInput, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(8)).Path(gtx.Ops), Width: float32(w)}.Op())
-			return layout.Dimensions{Size: r.Max}
+			hairline(gtx, gtx.Constraints.Min, gtx.Dp(8))
+			return layout.Dimensions{Size: gtx.Constraints.Min}
 		}),
 	)
 }

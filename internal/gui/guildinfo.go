@@ -168,7 +168,7 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 				h := size.Y
 				track := clip.UniformRRect(image.Rectangle{Max: size}, h/2)
 				paint.FillShape(gtx.Ops, withAlpha(colorText, 0x0a), track.Op(gtx.Ops))
-				paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Stroke{Path: track.Path(gtx.Ops), Width: float32(max(gtx.Dp(1), 1))}.Op())
+				hairline(gtx, size, h/2)
 				in := gtx.Dp(2)
 				if w := int(float32(size.X-2*in) * min(max(progress, 0), 1)); w > 0 {
 					fill := image.Rect(in, in, in+w, h-in)

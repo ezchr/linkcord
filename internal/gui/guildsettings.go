@@ -598,9 +598,7 @@ func (c *chatView) layoutGuildSidebar(gtx layout.Context) layout.Dimensions {
 						return layout.Dimensions{}
 					}
 					return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						s := image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(1), 1))
-						paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Rect{Max: s}.Op())
-						return layout.Dimensions{Size: s}
+						return hairRule(gtx, gtx.Constraints.Max.X)
 					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {

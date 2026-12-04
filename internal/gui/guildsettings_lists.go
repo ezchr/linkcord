@@ -674,8 +674,7 @@ func (c *chatView) roleRows() []layout.Widget {
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			// Each role over a thin line, as Discord's: its icon, its name in
 			// medium, a lock when it cannot be edited, and its members.
-			line := image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(1), 1))
-			paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Rect{Max: line}.Op())
+			hairRule(gtx, gtx.Constraints.Max.X)
 			dims := layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return tableRow(gtx, []float32{3, 1, 1},
 					func(gtx layout.Context) layout.Dimensions {

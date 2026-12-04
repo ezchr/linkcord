@@ -687,10 +687,8 @@ func settingsText(th *material.Theme, txt string) layout.Widget {
 // and under it.
 func settingsDivider(gtx layout.Context, gap unit.Dp) layout.Dimensions {
 	return layout.Inset{Top: gap, Bottom: gap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		size := image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(1), 1))
-		// A thin, faint line, as Discord's.
-		paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Rect{Max: size}.Op())
-		return layout.Dimensions{Size: size}
+		// A line one pixel high, faint, as Discord's.
+		return hairRule(gtx, gtx.Constraints.Max.X)
 	})
 }
 
