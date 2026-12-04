@@ -5,7 +5,10 @@ import (
 	discordhttp "github.com/ezchr/linkcord/internal/http"
 	"github.com/ezchr/linkcord/internal/version"
 	"image"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -633,9 +636,21 @@ func (c *chatView) layoutSettingsPage(gtx layout.Context) layout.Dimensions {
 
 // settingsHeading is the small title over a setting.
 func settingsHeading(th *material.Theme, txt string) layout.Widget {
+	// As Discord writes them now: as a sentence, in medium, in white.
+	txt = sentenceCase(tr(txt))
 	return func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Bottom: unit.Dp(8)}.Layout(gtx, bold(label(th, 12, colorMuted, txt)).Layout)
+		return layout.Inset{Bottom: unit.Dp(8)}.Layout(gtx, medium(label(th, 16, colorHeader, txt)).Layout)
 	}
+}
+
+// sentenceCase is s in capitals written as a sentence, "FILTER BY USER" as
+// "Filter by user"; any other s as it is.
+func sentenceCase(s string) string {
+	if s == "" || strings.ToUpper(s) != s || strings.ToLower(s) == s {
+		return s
+	}
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + strings.ToLower(s[n:])
 }
 
 // settingsText is what a setting does, under its heading.
@@ -650,7 +665,8 @@ func settingsText(th *material.Theme, txt string) layout.Widget {
 func settingsDivider(gtx layout.Context, gap unit.Dp) layout.Dimensions {
 	return layout.Inset{Top: gap, Bottom: gap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(1), 1))
-		paint.FillShape(gtx.Ops, colorSelected, clip.Rect{Max: size}.Op())
+		// A thin, faint line, as Discord's.
+		paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Rect{Max: size}.Op())
 		return layout.Dimensions{Size: size}
 	})
 }
@@ -978,12 +994,13 @@ func dropdown(gtx layout.Context, th *material.Theme, click *widget.Clickable, t
 		if click.Hovered() {
 			col = colorHeader
 		}
-		return rounded(gtx, colorServers, 4, func(gtx layout.Context) layout.Dimensions {
+		// As Discord's: outlined, rounded by 8, 40 high.
+		return roundedOutlined(gtx, colorServers, 8, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Inset{Left: unit.Dp(12), Right: unit.Dp(8), Top: unit.Dp(10), Bottom: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: unit.Dp(12), Right: unit.Dp(10), Top: unit.Dp(9), Bottom: unit.Dp(9)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, oneLine(label(th, 14, colorText, txt)).Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconExpand, 20, col) }),
+					layout.Flexed(1, oneLine(label(th, 16, colorText, txt)).Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconExpand, 22, col) }),
 				)
 			})
 		})
@@ -1036,8 +1053,13 @@ func switchRow(gtx layout.Context, th *material.Theme, click *widget.Clickable, 
 		pointer.CursorPointer.Add(gtx.Ops)
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, stacked(
-				label(th, 16, colorHeader, name).Layout,
-				label(th, 14, colorMuted, about).Layout,
+				medium(label(th, 16, colorHeader, name)).Layout,
+				func(gtx layout.Context) layout.Dimensions {
+					if about == "" {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, label(th, 14, colorMuted, about).Layout)
+				},
 			)),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(16)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return switchToggle(gtx, on) }),

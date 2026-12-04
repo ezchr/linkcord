@@ -971,10 +971,11 @@ func (c *chatView) auditTarget(t int, id discord.Snowflake, users []discord.User
 	return ""
 }
 
-func (c *chatView) auditRows() []layout.Widget {
+// layoutAuditFilters are the audit log's filters, by who and by what, which
+// Discord shows beside the page's title.
+func (c *chatView) layoutAuditFilters(gtx layout.Context) layout.Dimensions {
 	th := c.u.th
-	gs := &c.gset
-	l := &gs.lists
+	l := &c.gset.lists
 	userName := "All Users"
 	for _, u := range l.audit.data.Users {
 		if u.ID == l.auditUserID {
@@ -985,16 +986,18 @@ func (c *chatView) auditRows() []layout.Widget {
 	if l.auditAction != 0 {
 		actionName = auditActionName(l.auditAction)
 	}
-	rows := []layout.Widget{
-		func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{}.Layout(gtx,
-				layout.Flexed(1, stacked(settingsHeading(th, "FILTER BY USER"), func(gtx layout.Context) layout.Dimensions { return dropdown(gtx, th, &l.auditUser, userName) })),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
-				layout.Flexed(1, stacked(settingsHeading(th, "FILTER BY ACTION"), func(gtx layout.Context) layout.Dimensions { return dropdown(gtx, th, &l.auditKind, actionName) })),
-			)
-		},
-		gap(12),
-	}
+	return layout.Flex{}.Layout(gtx,
+		layout.Flexed(1, stacked(settingsHeading(th, "FILTER BY USER"), func(gtx layout.Context) layout.Dimensions { return dropdown(gtx, th, &l.auditUser, userName) })),
+		layout.Rigid(layout.Spacer{Width: unit.Dp(16)}.Layout),
+		layout.Flexed(1, stacked(settingsHeading(th, "FILTER BY ACTION"), func(gtx layout.Context) layout.Dimensions { return dropdown(gtx, th, &l.auditKind, actionName) })),
+	)
+}
+
+func (c *chatView) auditRows() []layout.Widget {
+	th := c.u.th
+	gs := &c.gset
+	l := &gs.lists
+	rows := []layout.Widget{layout.Spacer{Height: unit.Dp(16)}.Layout}
 	rows = append(rows, l.audit.note(th)...)
 	if !l.audit.loaded {
 		return rows
@@ -1011,28 +1014,37 @@ func (c *chatView) auditRows() []layout.Widget {
 				who = u
 			}
 		}
-		text := auditActionName(e.ActionType)
-		if target := c.auditTarget(e.ActionType, e.TargetID, users); target != "" {
-			text += ": " + target
-		}
-		if e.Reason != "" {
-			text += " — " + e.Reason
-		}
+		action := auditActionName(e.ActionType)
+		target := c.auditTarget(e.ActionType, e.TargetID, users)
+		// As Discord's: who, what they did, and to what, in bold; when,
+		// under it; why, if they said.
 		rows = append(rows, settingsCard(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return c.u.picture(gtx, cdnSize(who.AvatarURLWithType(discord.PNGImage)), 32, colorFor(uint64(who.ID)), who.DisplayOrUsername(), -1)
+					return c.u.picture(gtx, cdnSize(who.AvatarURLWithType(discord.PNGImage)), 40, colorFor(uint64(who.ID)), who.DisplayOrUsername(), -1)
 				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
+				layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
 				layout.Flexed(1, stacked(
 					func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-							layout.Rigid(bold(label(th, 14, colorHeader, who.DisplayOrUsername())).Layout),
-							layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-							layout.Flexed(1, label(th, 14, colorText, text).Layout),
+							layout.Rigid(oneLine(medium(label(th, 16, colorHeader, who.DisplayOrUsername()))).Layout),
+							layout.Rigid(layout.Spacer{Width: unit.Dp(5)}.Layout),
+							layout.Rigid(oneLine(label(th, 16, colorText, action)).Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if target == "" {
+									return layout.Dimensions{}
+								}
+								return layout.Inset{Left: unit.Dp(5)}.Layout(gtx, oneLine(bold(label(th, 16, colorHeader, target))).Layout)
+							}),
 						)
 					},
-					label(th, 12, colorMuted, formatTime(e.ID.Time())).Layout,
+					label(th, 14, colorMuted, formatTime(e.ID.Time())).Layout,
+					func(gtx layout.Context) layout.Dimensions {
+						if e.Reason == "" {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, label(th, 14, colorText, tr("Reason: ")+e.Reason).Layout)
+					},
 				)),
 			)
 		}))

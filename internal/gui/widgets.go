@@ -163,13 +163,26 @@ func centerIn(gtx layout.Context, h unit.Dp, w layout.Widget) layout.Dimensions 
 	return layout.Dimensions{Size: image.Pt(dims.Size.X, hh), Baseline: dims.Baseline}
 }
 
-// button is a filled button with a hand cursor.
+// button is a filled button with a hand cursor, as Discord's small ones:
+// rounded by 8, 32 high, in gg sans' medium.
 func button(gtx layout.Context, th *material.Theme, click *widget.Clickable, bg color.NRGBA, txt string) layout.Dimensions {
-	b := material.Button(th, click, txt)
+	return buttonColored(gtx, th, click, bg, colorHeader, txt)
+}
+
+// criticalButton is Discord's button for what removes: red on a faint red.
+func criticalButton(gtx layout.Context, th *material.Theme, click *widget.Clickable, txt string) layout.Dimensions {
+	return buttonColored(gtx, th, click, withAlpha(colorRed, 0x26), colorRed, txt)
+}
+
+// buttonColored is button with its text in fg.
+func buttonColored(gtx layout.Context, th *material.Theme, click *widget.Clickable, bg, fg color.NRGBA, txt string) layout.Dimensions {
+	b := material.Button(th, click, tr(txt))
 	b.Background = bg
-	b.Color = colorHeader
-	b.CornerRadius = unit.Dp(4)
+	b.Color = fg
+	b.CornerRadius = unit.Dp(8)
 	b.TextSize = 14
+	b.Font.Weight = font.Medium
+	b.Inset = layout.Inset{Top: unit.Dp(7), Bottom: unit.Dp(7), Left: unit.Dp(12), Right: unit.Dp(12)}
 	// Stack drops the minimum size of its children; keep it so that callers
 	// can stretch the button.
 	minSize := gtx.Constraints.Min
@@ -194,19 +207,22 @@ func textField(gtx layout.Context, th *material.Theme, ed *widget.Editor, hint s
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 			r := image.Rectangle{Max: gtx.Constraints.Min}
 			w := max(gtx.Dp(1), 1)
-			paint.FillShape(gtx.Ops, colorInput, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(4)).Path(gtx.Ops), Width: float32(w)}.Op())
+			paint.FillShape(gtx.Ops, colorInput, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(8)).Path(gtx.Ops), Width: float32(w)}.Op())
 			return layout.Dimensions{Size: r.Max}
 		}),
 	)
 }
 
+// textFieldBody is the box of a text field as Discord's: 40 high for a
+// line, rounded by 8, the text 12 from its sides.
 func textFieldBody(gtx layout.Context, th *material.Theme, ed *widget.Editor, hint string) layout.Dimensions {
-	return rounded(gtx, colorServers, 4, func(gtx layout.Context) layout.Dimensions {
+	return rounded(gtx, colorServers, 8, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(10), Left: unit.Dp(12), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			e := material.Editor(th, ed, tr(hint))
 			e.HintColor = colorMuted
 			e.Color = colorText
+			e.TextSize = 16
 			e.SelectionColor = withAlpha(colorAccent, 0x80)
 			return e.Layout(gtx)
 		})

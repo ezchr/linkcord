@@ -47,6 +47,12 @@ var gsPageNames = [gsPages]string{
 	"Safety Setup", "Audit Log", "Bans", "AutoMod",
 }
 
+// gsPageIcons are Discord's icons of the pages, in its settings' sidebar.
+var gsPageIcons = [gsPages]*svgIcon{
+	dcIconSetServerProfile, dcIconSetEngagement, dcIconSetMembers, dcIconSetRoles, dcIconSetInvites, dcIconSetAccess,
+	dcIconSetSafety, dcIconSetAuditLog, dcIconSetBans, dcIconSetAutoMod,
+}
+
 // guildSettings is the screen of a server's settings, over the whole window.
 type guildSettings struct {
 	open, focused bool
@@ -582,30 +588,50 @@ func (c *chatView) layoutGuildSettings(gtx layout.Context) layout.Dimensions {
 func (c *chatView) layoutGuildSidebar(gtx layout.Context) layout.Dimensions {
 	th := c.u.th
 	gs := &c.gset
-	heading := func(txt string) layout.FlexChild {
+	// As Discord's: the groups' names as written, a line between groups, and
+	// each page with its icon, 8 apart.
+	heading := func(txt string, line bool) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: unit.Dp(10), Bottom: unit.Dp(6), Top: unit.Dp(10)}.Layout(gtx, oneLine(bold(label(th, 12, colorMuted, txt))).Layout)
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !line {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						s := image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(1), 1))
+						paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Rect{Max: s}.Op())
+						return layout.Dimensions{Size: s}
+					})
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(8), Bottom: unit.Dp(8)}.Layout(gtx, oneLine(medium(label(th, 12, colorMuted, txt))).Layout)
+				}),
+			)
 		})
 	}
 	var children []layout.FlexChild
 	for p := range gsPages {
 		switch p {
 		case gsProfile:
-			children = append(children, heading(strings.ToUpper(gs.guild.Name)))
+			children = append(children, heading(gs.guild.Name, false))
 		case gsMembers:
-			children = append(children, heading("PEOPLE"))
+			children = append(children, heading(tr("People"), true))
 		case gsSafety:
-			children = append(children, heading("MODERATION"))
+			children = append(children, heading(tr("Moderation"), true))
 		}
 		p := p
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return rowItem(gtx, &gs.pages[p], func(gtx layout.Context, hovered bool) layout.Dimensions {
+			return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return rowItemPad(gtx, &gs.pages[p], 8, func(gtx layout.Context, hovered bool) layout.Dimensions {
 					fg := colorMuted
 					if hovered || gs.page == p {
 						fg = colorHeader
 					}
-					return oneLine(label(th, 16, fg, gsPageNames[p])).Layout(gtx)
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return gsPageIcons[p].Layout(gtx, 20, fg) }),
+						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+						layout.Flexed(1, oneLine(medium(label(th, 16, fg, gsPageNames[p]))).Layout),
+					)
 				}, gs.page == p)
 			})
 		}))
@@ -652,7 +678,19 @@ func (c *chatView) layoutGuildPage(gtx layout.Context) layout.Dimensions {
 		rows = c.guildListRows()
 	}
 	head := []layout.Widget{func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: unit.Dp(60), Bottom: unit.Dp(16)}.Layout(gtx, bold(label(th, 20, colorHeader, gsPageNames[gs.page])).Layout)
+		title := bold(label(th, 20, colorHeader, gsPageNames[gs.page]))
+		if gs.page != gsAudit {
+			return layout.Inset{Top: unit.Dp(60), Bottom: unit.Dp(16)}.Layout(gtx, title.Layout)
+		}
+		// The audit log's filters go beside its title, as on Discord.
+		return layout.Inset{Top: unit.Dp(60)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.End}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Bottom: unit.Dp(8), Right: unit.Dp(16)}.Layout(gtx, title.Layout)
+				}),
+				layout.Flexed(1, c.layoutAuditFilters),
+			)
+		})
 	}}
 	if gs.err != "" {
 		head = append(head, func(gtx layout.Context) layout.Dimensions {
@@ -671,16 +709,18 @@ func (c *chatView) layoutGuildPage(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// section is a part of a settings page with its title and what it is for.
+// section is a part of a settings page with its title and what it is for,
+// as Discord's: the title in medium, what it is for 4 under it, 8 above
+// what follows.
 func section(th *material.Theme, title, about string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(10)}.Layout(gtx, stacked(
-			bold(label(th, 16, colorHeader, title)).Layout,
+		return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8)}.Layout(gtx, stacked(
+			medium(label(th, 16, colorHeader, title)).Layout,
 			func(gtx layout.Context) layout.Dimensions {
 				if about == "" {
 					return layout.Dimensions{}
 				}
-				return label(th, 14, colorMuted, about).Layout(gtx)
+				return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, label(th, 14, colorMuted, about).Layout)
 			},
 		))
 	}
@@ -712,7 +752,7 @@ func (c *chatView) guildProfileRows() []layout.Widget {
 					if gs.guild.Icon == "" {
 						return layout.Dimensions{}
 					}
-					return button(gtx, th, &gs.iconRemove, colorSecondaryButton, "Remove Icon")
+					return criticalButton(gtx, th, &gs.iconRemove, "Remove Icon")
 				}),
 			)
 		},
@@ -751,7 +791,7 @@ func (c *chatView) guildProfileRows() []layout.Widget {
 			return stacked(
 				section(th, "Server Tag", "The short tag members can wear next to their names."),
 				func(gtx layout.Context) layout.Dimensions { return textField(gtx, th, &gs.tag, "Server tag") },
-				gap(8),
+				layout.Spacer{Height: unit.Dp(8)}.Layout,
 				func(gtx layout.Context) layout.Dimensions {
 					if !gs.tagLoaded || gs.tag.Text() == gs.origTag {
 						return layout.Dimensions{}

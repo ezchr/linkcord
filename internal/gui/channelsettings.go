@@ -745,16 +745,29 @@ func (c *chatView) layoutChannelSettings(gtx layout.Context) layout.Dimensions {
 func (c *chatView) layoutChannelSidebar(gtx layout.Context) layout.Dimensions {
 	th := c.u.th
 	cs := &c.cset
-	title := "# " + strings.ToUpper(cs.ch.Name)
+	// As Discord's: the channel as named, and its category, in bold.
+	title := "# " + cs.ch.Name
 	if cs.ch.Type == discord.GuildCategory {
-		title = "▸ " + strings.ToUpper(cs.ch.Name)
+		title = "▸ " + cs.ch.Name
 	}
+	parentName := ""
 	if parent, err := c.st.Cabinet.Channel(cs.ch.ParentID); err == nil {
-		title += "  " + strings.ToUpper(parent.Name)
+		parentName = parent.Name
 	}
 	children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: unit.Dp(10), Bottom: unit.Dp(6), Top: unit.Dp(10)}.Layout(gtx, oneLine(bold(label(th, 12, colorMuted, title))).Layout)
+		return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Bottom: unit.Dp(8), Top: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, oneLine(medium(label(th, 12, colorMuted, title))).Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if parentName == "" {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Left: unit.Dp(8)}.Layout(gtx, oneLine(bold(label(th, 12, colorHeader, parentName))).Layout)
+				}),
+			)
+		})
 	})}
+	icons := [csPages]*svgIcon{dcIconChanOverview, dcIconChanPermissions, dcIconSetInvites, dcIconSetIntegrations}
 	pages := csPages
 	if cs.ch.Type == discord.GuildCategory {
 		pages = csInvites
@@ -762,13 +775,17 @@ func (c *chatView) layoutChannelSidebar(gtx layout.Context) layout.Dimensions {
 	for p := range pages {
 		p := p
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return rowItem(gtx, &cs.pages[p], func(gtx layout.Context, hovered bool) layout.Dimensions {
+			return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return rowItemPad(gtx, &cs.pages[p], 8, func(gtx layout.Context, hovered bool) layout.Dimensions {
 					fg := colorMuted
 					if hovered || cs.page == p {
 						fg = colorHeader
 					}
-					return oneLine(label(th, 16, fg, csPageNames[p])).Layout(gtx)
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icons[p].Layout(gtx, 20, fg) }),
+						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+						layout.Flexed(1, oneLine(medium(label(th, 16, fg, csPageNames[p]))).Layout),
+					)
 				}, cs.page == p)
 			})
 		}))
@@ -780,10 +797,11 @@ func (c *chatView) layoutChannelSidebar(gtx layout.Context) layout.Dimensions {
 	children = append(children,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return settingsDivider(gtx, 8) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return rowItem(gtx, &cs.del, func(gtx layout.Context, hovered bool) layout.Dimensions {
+			return rowItemPad(gtx, &cs.del, 8, func(gtx layout.Context, hovered bool) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, oneLine(label(th, 16, colorRed, what)).Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconDelete, 16, colorRed) }),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return dcIconChanDelete.Layout(gtx, 20, colorRed) }),
+					layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
+					layout.Flexed(1, oneLine(medium(label(th, 16, colorRed, what))).Layout),
 				)
 			}, false)
 		}),

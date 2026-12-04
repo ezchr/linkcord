@@ -233,10 +233,11 @@ func (c *chatView) liftRelationship(id discord.UserID, unignore bool) {
 // settingsCard is a rounded box of a settings page, as Discord's.
 func settingsCard(w layout.Widget) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
+		// Outlined, 16 inside, as Discord's cards in its settings.
 		return layout.Inset{Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return rounded(gtx, colorSidebar, 8, func(gtx layout.Context) layout.Dimensions {
+			return roundedOutlined(gtx, colorSidebar, 8, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return layout.UniformInset(unit.Dp(12)).Layout(gtx, w)
+				return layout.UniformInset(unit.Dp(16)).Layout(gtx, w)
 			})
 		})
 	}
