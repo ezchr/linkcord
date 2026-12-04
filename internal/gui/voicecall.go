@@ -196,6 +196,15 @@ func (c *chatView) updateCall(gtx layout.Context) {
 	}
 	for id, cl := range cv.streamCards {
 		if cl.Clicked(gtx) {
+			// As on Discord, a stream not watched yet is shown big and
+			// starts playing at once; a watched one goes big, or back.
+			if id != c.me.ID && !c.watching(id) {
+				if vs, err := c.st.Cabinet.VoiceState(ch.GuildID, id); err == nil {
+					c.startWatching(*vs)
+				}
+				cv.focus, cv.focusStream = id, true
+				continue
+			}
 			if cv.focus == id && cv.focusStream {
 				cv.focus, cv.focusStream = 0, false
 			} else {
