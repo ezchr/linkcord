@@ -17,6 +17,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -445,7 +446,18 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 		return layout.Flex{Alignment: layout.Start}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if grouped {
-					return layout.Spacer{Width: unit.Dp(40)}.Layout(gtx)
+					// Under the pointer, the time where the avatar would be,
+					// small, as Discord shows it.
+					w := gtx.Dp(40)
+					if c.act.hover != m.ID && c.act.barOver != m.ID {
+						return layout.Dimensions{Size: image.Pt(w, 0)}
+					}
+					gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
+					return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						l := oneLine(label(th, 11, colorMuted, m.Timestamp.Time().Local().Format("15:04")))
+						l.Alignment = text.End
+						return l.Layout(gtx)
+					})
 				}
 				pic := func(gtx layout.Context) layout.Dimensions {
 					return c.msgClick(m.ID, 0).Layout(gtx, func(gtx layout.Context) layout.Dimensions {

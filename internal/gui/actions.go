@@ -254,10 +254,10 @@ func (c *chatView) layoutWithActions(gtx layout.Context, m discord.Message, w la
 		paint.FillShape(gtx.Ops, withAlpha(colorMentioned, 0x0a), clip.Rect{Max: dims.Size}.Op())
 		paint.FillShape(gtx.Ops, colorMentioned, clip.Rect{Max: image.Pt(gtx.Dp(2), dims.Size.Y)}.Op())
 	}
-	if (over && !selecting) || a.editing == m.ID {
-		// A faint veil of the text's color, which suits every theme, as
-		// Discord's barely lighter row.
-		paint.FillShape(gtx.Ops, withAlpha(colorHeader, 0x0a), clip.Rect{Max: dims.Size}.Op())
+	if a.editing == m.ID {
+		// The message being edited stands out a little; under the pointer
+		// a message is not lit, as on Discord: it shows its time instead.
+		paint.FillShape(gtx.Ops, mixSRGB(colorChat, colorText, 0.04), clip.Rect{Max: dims.Size}.Op())
 	}
 	if c.flashing(m.ID) {
 		paint.FillShape(gtx.Ops, withAlpha(colorAccent, 0x30), clip.Rect{Max: dims.Size}.Op())
