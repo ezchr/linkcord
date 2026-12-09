@@ -368,6 +368,8 @@ type chatView struct {
 	membersToggle widget.Clickable
 	// The buttons of the header in a thread: joining it, and its menu.
 	joinThreadBtn, threadMoreBtn widget.Clickable
+	// threadsBtn and bellBtn are a channel's Threads and notifications.
+	threadsBtn, bellBtn widget.Clickable
 	// callBtn and videoCallBtn call the direct message or group open.
 	callBtn, videoCallBtn widget.Clickable
 	// firstBtn goes to the first message of the channel; loadingNewer is

@@ -1103,6 +1103,21 @@ func (c *chatView) layoutThreadButtons(gtx layout.Context) layout.Dimensions {
 				})
 			}),
 		)
+	case hasThreads(ch.Type):
+		// A channel's Threads and its notifications, first in Discord's
+		// header.
+		bell := dcIconBell
+		if o := c.channelOverride(ch.ID); o.Muted {
+			bell = dcIconBellSlash
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return svgButton(gtx, &c.threadsBtn, dcIconThreads, colorMuted, colorHeader)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return svgButton(gtx, &c.bellBtn, bell, colorMuted, colorHeader)
+			}),
+		)
 	}
 	return layout.Dimensions{}
 }
@@ -1129,6 +1144,13 @@ func (c *chatView) updateThreadButtons(gtx layout.Context) {
 	}
 	if c.threadMoreBtn.Clicked(gtx) && ch != nil && isThread(ch.Type) {
 		c.openChannelMenu(*ch)
+	}
+	if c.threadsBtn.Clicked(gtx) && ch != nil {
+		c.openThreadBrowser(*ch)
+	}
+	if c.bellBtn.Clicked(gtx) && ch != nil {
+		c.chmenu.ch, c.chmenu.page = *ch, chanMenuNotify
+		c.openMenu(c.pointerAt, 240, c.channelMenuItems)
 	}
 	if c.threads.parentClick.Clicked(gtx) && ch != nil && isThread(ch.Type) {
 		if p, err := c.st.Cabinet.Channel(ch.ParentID); err == nil {
