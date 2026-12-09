@@ -321,10 +321,27 @@ func (c *chatView) selfCardAt(gtx layout.Context, w, h int) image.Point {
 	}
 	x = min(max(x, gtx.Dp(8)), max(size.X-w-gtx.Dp(8), 0))
 	if c.userPanelTop() {
-		y := ch.Min.Y + gtx.Dp(48) + gtx.Dp(60)
+		y := ch.Min.Y + gtx.Dp(48) + c.panelHeight(gtx) + gtx.Dp(8)
 		return image.Pt(x, max(min(y, size.Y-h-gtx.Dp(8)), 0))
 	}
-	return image.Pt(x, max(ch.Max.Y-gtx.Dp(60)-h, 0))
+	// 8 above the panel, as Discord's, however tall the game and the call
+	// make the panel.
+	return image.Pt(x, max(c.panelTop(gtx)-gtx.Dp(8)-h, 0))
+}
+
+// panelHeight is how tall the user panel was drawn, with the call and the
+// game above it.
+func (c *chatView) panelHeight(gtx layout.Context) int {
+	if c.voiceLog.panelH > 0 {
+		return c.voiceLog.panelH
+	}
+	return gtx.Dp(52)
+}
+
+// panelTop is the top of the user panel at the bottom: a floating one
+// stands 8 above the bottom of the channels.
+func (c *chatView) panelTop(gtx layout.Context) int {
+	return c.channelsRect(gtx).Max.Y - c.panelHeight(gtx) - min(c.panelReserve, gtx.Dp(8))
 }
 
 // channelsRect is where the channels were laid out, or the whole window

@@ -107,6 +107,22 @@ func (d *profileData) themeColors(guildID discord.GuildID) (top, bottom colorT, 
 	return dark(colors[0]), dark(colors[1]), true
 }
 
+// themeFrame is the profile's two colors as they are, which frame its
+// card as on Discord, where the card inside is darkened.
+func (d *profileData) themeFrame(guildID discord.GuildID) (top, bottom colorT, ok bool) {
+	if d == nil {
+		return
+	}
+	colors := d.UserProfile.ThemeColors
+	if gm := d.GuildMemberProfile; gm != nil && len(gm.ThemeColors) == 2 && guildID.IsValid() {
+		colors = gm.ThemeColors
+	}
+	if len(colors) != 2 {
+		return
+	}
+	return rgb(uint32(colors[0])), rgb(uint32(colors[1])), true
+}
+
 // statusChoices are the statuses the user can pick, as Discord offers them.
 var statusChoices = []struct {
 	status discord.Status
@@ -143,6 +159,13 @@ type profileView struct {
 	badgeClicks map[string]*widget.Clickable
 	openBadge   string
 	badgeLink   widget.Clickable
+	// moreBadges is Discord's "+N" after the badges that fit, which shows
+	// the rest under them; allBadges is whether it does.
+	moreBadges widget.Clickable
+	allBadges  bool
+	// statusPrompt is the user's own card's bubble to set a custom status,
+	// where they have none, and badgesBtn and clipsBtn its actions.
+	statusPrompt, badgesBtn, clipsBtn widget.Clickable
 	// opened is when the card opened.
 	opened time.Time
 	// linkClicks are the accounts linked, which open their pages.
@@ -204,9 +227,7 @@ func (c *chatView) openProfile(user discord.User, guildID discord.GuildID) {
 	key := profileKey{user.ID, guildID}
 	if c.demo {
 		p.loading = false
-		if !p.self {
-			p.data = c.demoProfile(user)
-		}
+		p.data = c.demoProfile(user)
 		return
 	}
 	if data, ok := c.profiles[key]; ok {
@@ -253,6 +274,12 @@ func (c *chatView) demoProfile(user discord.User) *profileData {
 	d.Badges = []profileBadge{
 		{ID: "hypesquad_house_3", Description: "HypeSquad Balance", Icon: "3aa41de486fa12454c3761e8e223442e", Link: "https://discord.com/settings/hypesquad-online"},
 		{ID: "legacy_username", Description: "Originally known as " + user.Username + "#0001", Icon: "6de6d34650760ba5551a79732e98ed60"},
+	}
+	// The user's own has more than fit, to show Discord's "+N".
+	if user.ID == c.me.ID {
+		for _, id := range []string{"premium", "guild_booster_lvl3", "active_developer", "quest_completed", "early_supporter", "bug_hunter_level_1", "partner", "hypesquad"} {
+			d.Badges = append(d.Badges, profileBadge{ID: id, Description: id})
+		}
 	}
 	if guilds, _ := c.st.Cabinet.Guilds(); len(guilds) > 0 {
 		for _, g := range guilds[:min(len(guilds), 3)] {
@@ -302,6 +329,20 @@ func (c *chatView) updateProfile(gtx layout.Context) {
 	}
 	if p.statusBtn.Clicked(gtx) {
 		p.statusMenu = !p.statusMenu
+	}
+	if p.statusPrompt.Clicked(gtx) {
+		c.profile = nil
+		c.openSettings()
+		c.showSettingsPage(pageProfiles)
+		return
+	}
+	if p.badgesBtn.Clicked(gtx) {
+		p.allBadges = !p.allBadges
+	}
+	if p.clipsBtn.Clicked(gtx) {
+		c.profile = nil
+		c.openClips()
+		return
 	}
 	if p.editBtn.Clicked(gtx) {
 		c.profile = nil
@@ -461,7 +502,7 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 	}
 	bottom := size.Y - margin
 	if p.self && !c.userPanelTop() {
-		bottom = c.channelsRect(gtx).Max.Y - gtx.Dp(60)
+		bottom = c.panelTop(gtx) - gtx.Dp(8) + margin
 	}
 	cgtx := gtx
 	cgtx.Constraints = layout.Constraints{Min: image.Pt(cardW, 0), Max: image.Pt(cardW, bottom-margin)}
@@ -508,6 +549,27 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
+// badgesShown is how many of n badges fit after what is lead wide on the
+// card's line: Discord's six at most, with room for "+N" after them when
+// some are left out.
+func (c *chatView) badgesShown(gtx layout.Context, lead, n int) int {
+	// Each badge 18 and 4 apart, on a pill 4 inside its ends, 6 after the
+	// line's start.
+	each, more, pill := gtx.Dp(22), gtx.Dp(26), gtx.Dp(14)
+	shown := min(n, 6)
+	for shown > 0 {
+		w := lead + pill + shown*each
+		if shown < n {
+			w += more
+		}
+		if w <= gtx.Constraints.Max.X {
+			break
+		}
+		shown--
+	}
+	return shown
+}
+
 // solid makes the area of dims take the pointer events, so that clicks on a
 // popup do not reach the backdrop behind it.
 func solid(gtx layout.Context, tag event.Tag, dims layout.Dimensions) {
@@ -522,25 +584,45 @@ func solid(gtx layout.Context, tag event.Tag, dims layout.Dimensions) {
 
 func (c *chatView) layoutCard(gtx layout.Context, p *profileView) layout.Dimensions {
 	th := c.u.th
+	// A card in the profile's colors is framed in them as they are, 2
+	// wide, as on Discord, and darkened inside.
+	frameTop, frameBottom, framed := p.data.themeFrame(p.guildID)
+	inset, radius := 0, gtx.Dp(8)
+	if framed {
+		inset = gtx.Dp(2)
+	}
+	cgtx := gtx
+	cgtx.Constraints.Max = cgtx.Constraints.Max.Sub(image.Pt(2*inset, 2*inset))
+	cgtx.Constraints.Min = image.Pt(max(cgtx.Constraints.Min.X-2*inset, 0), max(cgtx.Constraints.Min.Y-2*inset, 0))
 	macro := op.Record(gtx.Ops)
-	dims := func() layout.Dimensions {
-		defer clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Max}, gtx.Dp(8)).Push(gtx.Ops).Pop()
-		return listLayout(gtx, th, &p.scroll, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+	inner := func() layout.Dimensions {
+		defer clip.UniformRRect(image.Rectangle{Max: cgtx.Constraints.Max}, radius-inset).Push(gtx.Ops).Pop()
+		return listLayout(cgtx, th, &p.scroll, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 			return c.layoutCardContent(gtx, p)
 		})
 	}()
 	call := macro.Stop()
+	dims := layout.Dimensions{Size: inner.Size.Add(image.Pt(2*inset, 2*inset))}
 	r := image.Rectangle{Max: dims.Size}
+	if framed {
+		st := clip.UniformRRect(r, radius).Push(gtx.Ops)
+		paint.LinearGradientOp{Stop1: f32.Pt(0, 0), Color1: frameTop, Stop2: f32.Pt(0, float32(r.Max.Y)), Color2: frameBottom}.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+		st.Pop()
+	}
+	ir := image.Rectangle{Min: image.Pt(inset, inset), Max: r.Max.Sub(image.Pt(inset, inset))}
 	if top, bottom, ok := p.data.themeColors(p.guildID); ok {
-		st := clip.UniformRRect(r, gtx.Dp(8)).Push(gtx.Ops)
+		st := clip.UniformRRect(ir, radius-inset).Push(gtx.Ops)
 		paint.LinearGradientOp{Stop1: f32.Pt(0, 0), Color1: top, Stop2: f32.Pt(0, float32(r.Max.Y)), Color2: bottom}.Add(gtx.Ops)
 		paint.PaintOp{}.Add(gtx.Ops)
 		st.Pop()
 	} else {
-		paint.FillShape(gtx.Ops, colorPopup, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, colorPopup, clip.UniformRRect(r, radius).Op(gtx.Ops))
 	}
 	solid(gtx, p, dims)
+	t := op.Offset(image.Pt(inset, inset)).Push(gtx.Ops)
 	call.Add(gtx.Ops)
+	t.Pop()
 	// The profile effect plays over the whole card, as on Discord.
 	if d := p.data; d != nil {
 		id := ""
@@ -671,19 +753,39 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 			})
 			t.Pop()
 
-			if cs := customStatus(presence); cs != "" {
+			if cs := customStatus(presence); cs != "" || p.self && p.panel {
 				bx := x + avatarPx + 2*ringPx + gtx.Dp(8)
 				bgtx := gtx
 				bgtx.Constraints = layout.Constraints{Max: image.Pt(width-bx-gtx.Dp(12), gtx.Dp(60))}
 				macro := op.Record(gtx.Ops)
-				rounded(bgtx, colorMenu, 10, func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						l := label(th, 13, colorText, cs)
-						l.MaxLines = 2
-						l.Truncator = "…"
-						return l.Layout(gtx)
+				if cs != "" {
+					rounded(bgtx, colorMenu, 10, func(gtx layout.Context) layout.Dimensions {
+						return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							l := label(th, 13, colorText, cs)
+							l.MaxLines = 2
+							l.Truncator = "…"
+							return l.Layout(gtx)
+						})
 					})
-				})
+				} else {
+					// As Discord's own card without one: a bubble to set it.
+					p.statusPrompt.Layout(bgtx, func(gtx layout.Context) layout.Dimensions {
+						pointer.CursorPointer.Add(gtx.Ops)
+						bg, col := colorMenu, colorMuted
+						if p.statusPrompt.Hovered() {
+							bg, col = colorHover, colorText
+						}
+						return rounded(gtx, bg, 10, func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(8), Right: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions { return dcIconCirclePlus.Layout(gtx, 16, col) }),
+									layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+									layout.Rigid(oneLine(italic(label(th, 13, col, "Today I learned…"))).Layout),
+								)
+							})
+						})
+					})
+				}
 				call := macro.Stop()
 				t := op.Offset(image.Pt(bx, bannerH+gtx.Dp(6))).Push(gtx.Ops)
 				call.Add(gtx.Ops)
@@ -803,15 +905,99 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 						})
 					}))
 				}
-				for _, b := range d.Badges {
-					row = append(row, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return c.layoutBadge(gtx, p, b)
-						})
-					}))
-				}
 			}
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, row...)
+			// The badges that fit after it, as Discord's at most six, and
+			// "+N" for the rest.
+			macro := op.Record(gtx.Ops)
+			lgtx := gtx
+			lgtx.Constraints.Min.X = 0
+			lead := layout.Flex{Alignment: layout.Middle}.Layout(lgtx, row...)
+			leadCall := macro.Stop()
+			var badges []profileBadge
+			if d := p.data; d != nil {
+				badges = d.Badges
+			}
+			shown := c.badgesShown(gtx, lead.Size.X, len(badges))
+			row = []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				leadCall.Add(gtx.Ops)
+				return lead
+			})}
+			if p.moreBadges.Clicked(gtx) {
+				p.allBadges = !p.allBadges
+			}
+			if len(badges) > 0 {
+				// As Discord's, the badges on a darker pill of their own,
+				// with "+N" at its end.
+				row = append(row, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return rounded(gtx, withAlpha(rgb(0x000000), 0x40), 8, func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Top: unit.Dp(3), Bottom: unit.Dp(3), Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								var cells []layout.FlexChild
+								for j, b := range badges[:shown] {
+									cells = append(cells, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										left := unit.Dp(4)
+										if j == 0 {
+											left = 0
+										}
+										return layout.Inset{Left: left}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+											return c.layoutBadge(gtx, p, b)
+										})
+									}))
+								}
+								if rest := len(badges) - shown; rest > 0 {
+									cells = append(cells, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										left := unit.Dp(4)
+										if shown == 0 {
+											left = 0
+										}
+										return layout.Inset{Left: left}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+											return p.moreBadges.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+												pointer.CursorPointer.Add(gtx.Ops)
+												col := colorText
+												if p.moreBadges.Hovered() || p.allBadges {
+													col = colorHeader
+												}
+												return label(th, 14, col, fmt.Sprintf("+%d", rest)).Layout(gtx)
+											})
+										})
+									}))
+								}
+								return layout.Flex{Alignment: layout.Middle}.Layout(gtx, cells...)
+							})
+						})
+					})
+				}))
+			}
+			dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx, row...)
+			if !p.allBadges || shown >= len(badges) {
+				return dims
+			}
+			// The rest, in rows under them.
+			rest := badges[shown:]
+			per := max((gtx.Constraints.Max.X+gtx.Dp(4))/gtx.Dp(22), 1)
+			var rows []layout.FlexChild
+			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return dims }))
+			for i := 0; i < len(rest); i += per {
+				line := rest[i:min(i+per, len(rest))]
+				rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						var cells []layout.FlexChild
+						for j, b := range line {
+							cells = append(cells, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								left := unit.Dp(4)
+								if j == 0 {
+									left = 0
+								}
+								return layout.Inset{Left: left}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									return c.layoutBadge(gtx, p, b)
+								})
+							}))
+						}
+						return layout.Flex{}.Layout(gtx, cells...)
+					})
+				}))
+			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 		}),
 	)
 	// The badge clicked, with what it means.
@@ -1666,17 +1852,28 @@ func (c *chatView) openAvatar(user discord.User, guildID discord.GuildID) {
 func (c *chatView) layoutSelfActions(gtx layout.Context, p *profileView) layout.Dimensions {
 	th := c.u.th
 	status := c.status(discord.NullGuildID, c.me.ID)
-	item := func(click *widget.Clickable, lead layout.Widget, txt string, chevron bool) layout.FlexChild {
+	item := func(click *widget.Clickable, lead layout.Widget, txt string, chevron bool, after ...layout.Widget) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return rowItem(gtx, click, func(gtx layout.Context, hovered bool) layout.Dimensions {
-				return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				// As Discord's: rows 48 high, without lines between them.
+				return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							gtx.Constraints.Min.X = gtx.Dp(20)
 							return layout.Center.Layout(gtx, lead)
 						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
-						layout.Flexed(1, label(th, 15, colorText, txt).Layout),
+						layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
+						layout.Rigid(label(th, 15, colorText, txt).Layout),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							// All the room left, for the chevron to be at the end.
+							w := gtx.Constraints.Max.X
+							if len(after) == 0 {
+								return layout.Dimensions{Size: image.Pt(w, 0)}
+							}
+							dims := layout.Inset{Left: unit.Dp(6)}.Layout(gtx, after[0])
+							dims.Size.X = w
+							return dims
+						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if !chevron {
 								return layout.Dimensions{}
@@ -1688,11 +1885,6 @@ func (c *chatView) layoutSelfActions(gtx layout.Context, p *profileView) layout.
 			}, click == &p.statusBtn && p.statusMenu)
 		})
 	}
-	line := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		h := max(gtx.Dp(1), 1)
-		paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Rect{Min: image.Pt(gtx.Dp(8), 0), Max: image.Pt(gtx.Constraints.Max.X-gtx.Dp(8), h)}.Op())
-		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
-	})
 	group := func(rows ...layout.FlexChild) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return rounded(gtx, withAlpha(rgb(0x000000), 0x40), 8, func(gtx layout.Context) layout.Dimensions {
@@ -1707,17 +1899,32 @@ func (c *chatView) layoutSelfActions(gtx layout.Context, p *profileView) layout.
 	if p.copied {
 		copyTxt = "ID copied!"
 	}
+	svg := func(ic *svgIcon) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions { return ic.Layout(gtx, 18, colorMuted) }
+	}
+	// Invisible has Discord's yellow mark, for the user not to forget it.
+	var warn []layout.Widget
+	if status == discord.InvisibleStatus {
+		warn = append(warn, func(gtx layout.Context) layout.Dimensions {
+			s := gtx.Dp(16)
+			paint.FillShape(gtx.Ops, colorYellow, clip.Ellipse(image.Rect(0, 0, s, s)).Op(gtx.Ops))
+			gtx.Constraints = layout.Exact(image.Pt(s, s))
+			return layout.Center.Layout(gtx, bold(label(th, 11, rgb(0x000000), "!")).Layout)
+		})
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		group(
-			item(&p.editBtn, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconEdit, 18, colorMuted) }, "Edit Profile", false),
-			line,
-			item(&p.statusBtn, func(gtx layout.Context) layout.Dimensions { return dot(gtx, statusColor(status), 10) }, statusName(status), true),
+			item(&p.editBtn, svg(dcIconPencil), "Edit Profile", false),
+			item(&p.statusBtn, func(gtx layout.Context) layout.Dimensions {
+				return statusIcon(gtx, status, gtx.Dp(12), rgb(0x1e1e22))
+			}, statusName(status), true, warn...),
+			item(&p.badgesBtn, svg(dcIconRibbon), "Badges", false),
+			item(&p.clipsBtn, svg(dcIconClips), "Clips", true),
 		),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
 		group(
-			item(&p.switchBtn, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconSwitchAccount, 18, colorMuted) }, "Switch Accounts", true),
-			line,
-			item(&p.copyID, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconCopy, 18, colorMuted) }, copyTxt, false),
+			item(&p.switchBtn, svg(dcIconUserCircle), "Switch Accounts", true),
+			item(&p.copyID, svg(dcIconID), copyTxt, false),
 		),
 	)
 }

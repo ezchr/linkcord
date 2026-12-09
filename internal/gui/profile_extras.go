@@ -76,7 +76,7 @@ func (c *chatView) layoutBadge(gtx layout.Context, p *profileView, b profileBadg
 	}
 	return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		return c.u.picture(gtx, "https://cdn.discordapp.com/badge-icons/"+b.Icon+".png", 20, colorPopup, "", 0)
+		return c.u.picture(gtx, "https://cdn.discordapp.com/badge-icons/"+b.Icon+".png", 18, colorT{}, "", 0)
 	})
 }
 
