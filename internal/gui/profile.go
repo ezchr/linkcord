@@ -1535,7 +1535,8 @@ func (c *chatView) guildTagChip(gtx layout.Context, guildID discord.GuildID, bad
 							return c.u.picture(gtx, url, 14, colorT{}, "", 0)
 						})
 					}),
-					layout.Rigid(bold(label(th, 12, colorHeader, tag)).Layout),
+					// Discord's body-xs/semibold in text-default.
+					layout.Rigid(bold(label(th, 12, colorText, tag)).Layout),
 				)
 			})
 		})

@@ -273,6 +273,11 @@ func (u *ui) startDemo() {
 	add(channels[0].ID, guild.ID, users[4], 22*time.Minute, "Nothing is playing right now.", func(m *discord.Message) {
 		m.Flags = discord.EphemeralMessage
 	})
+	// An app's answer to a command, with who used it above.
+	add(channels[0].ID, guild.ID, users[4], time.Minute, "Pong! 42 ms", func(m *discord.Message) {
+		m.Type = discord.ChatInputCommandMessage
+		m.Interaction = &discord.MessageInteraction{Type: discord.CommandInteractionType, Name: "ping", User: users[1]}
+	})
 	add(channels[0].ID, guild.ID, users[4], 23*time.Minute, "", func(m *discord.Message) {
 		m.Flags = discord.IsComponentsV2
 		m.Components = discord.TopLevelComponents{

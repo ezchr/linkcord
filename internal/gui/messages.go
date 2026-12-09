@@ -428,7 +428,7 @@ func (c *chatView) layoutMessageOnly(gtx layout.Context, i int) layout.Dimension
 		top = 2
 	}
 	guildID := c.selChannel.GuildID
-	name := c.memberName(guildID, m.Author.ID, nil)
+	name := c.authorName(guildID, m)
 	nameColor := colorHeader
 	look := c.memberRoleLook(guildID, m.Author.ID)
 	if look.colored() {
@@ -527,16 +527,11 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				var children []layout.FlexChild
 				if isCommandReply(m) && !grouped {
-					in := m.Interaction
-					who := c.knownName(guildID, in.User.ID, nil)
-					if who == "" {
-						who = in.User.DisplayOrUsername()
-					}
-					used := who + " used /" + in.Name
-					if m.Type == discord.ContextMenuCommand {
-						used = who + " used " + in.Name
-					}
-					children = append(children, layout.Rigid(label(th, 13, colorMuted, used).Layout))
+					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						dims := c.layoutCommandUsed(gtx, m)
+						replySpine(gtx, dims.Size.Y-gtx.Dp(4))
+						return dims
+					}))
 				}
 				if ref := m.ReferencedMessage; ref != nil && !grouped {
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -560,10 +555,16 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 				}
 				if !grouped {
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						// The marks after the name are centered on its line,
+						// as on Discord, and the time on its baseline.
+						var line layout.Dimensions
+						mid := func(w layout.Widget) layout.FlexChild {
+							return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return onLine(gtx, line, w) })
+						}
 						return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								cl := c.msgClick(m.ID, 1)
-								return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								line = cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 									pointer.CursorPointer.Add(gtx.Ops)
 									dims := styledName(gtx, oneLine(medium(label(th, 16, nameColor, name))), m.Author, look)
 									if cl.Hovered() {
@@ -572,8 +573,9 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 									}
 									return dims
 								})
+								return line
 							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							mid(func(gtx layout.Context) layout.Dimensions {
 								if !look.hasIcon() {
 									return layout.Dimensions{}
 								}
@@ -581,29 +583,29 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 									return c.roleIcon(gtx, look, 18)
 								})
 							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							mid(func(gtx layout.Context) layout.Dimensions {
 								if !m.Author.Bot {
 									return layout.Dimensions{}
 								}
-								return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, botTag(th, m.Author))
+								return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, botTag(th, m.Author))
 							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							mid(func(gtx layout.Context) layout.Dimensions {
 								pg := m.Author.PrimaryGuild
 								if pg == nil || !pg.Enabled || pg.Tag == "" {
 									return layout.Dimensions{}
 								}
-								return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 									return c.guildTag(gtx, pg.GuildID, pg.Badge, pg.Tag)
 								})
 							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							mid(func(gtx layout.Context) layout.Dimensions {
 								return c.layoutStaffTag(gtx, guildID, m.Author.ID)
 							}),
-							layout.Rigid(c.linkcordBadge(m.Author.ID, 16)),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							mid(c.linkcordBadge(m.Author.ID, 16)),
+							mid(func(gtx layout.Context) layout.Dimensions {
 								return c.layoutPlatforms(gtx, c.presence(guildID, m.Author.ID))
 							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							mid(func(gtx layout.Context) layout.Dimensions {
 								return c.layoutTimeoutMark(gtx, c.timeoutUntil(guildID, m.Author.ID))
 							}),
 							layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
@@ -784,7 +786,7 @@ func (c *chatView) selectable(id discord.MessageID) *widget.Selectable {
 // pointer. replySpine joins it to the avatar below.
 func (c *chatView) layoutReply(gtx layout.Context, ref discord.Message, hovered bool) layout.Dimensions {
 	guildID := c.selChannel.GuildID
-	name := c.memberName(guildID, ref.Author.ID, nil)
+	name := c.authorName(guildID, ref)
 	look := c.memberRoleLook(guildID, ref.Author.ID)
 	nameColor := colorHeader
 	if look.colored() {
@@ -802,6 +804,60 @@ func (c *chatView) layoutReply(gtx layout.Context, ref discord.Message, hovered 
 	return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return centerIn(gtx, 18, func(gtx layout.Context) layout.Dimensions {
 			return c.layoutReplyLine(gtx, ref, name, look, nameColor, textColor)
+		})
+	})
+}
+
+// layoutCommandUsed is the line above an app's answer to a command, as
+// Discord's: who used it, with their avatar, name in their role's color and
+// server tag, "used", and the command as a mention.
+func (c *chatView) layoutCommandUsed(gtx layout.Context, m discord.Message) layout.Dimensions {
+	th := c.u.th
+	guildID := c.selChannel.GuildID
+	in := m.Interaction
+	who := c.knownName(guildID, in.User.ID, nil)
+	if who == "" {
+		who = in.User.DisplayOrUsername()
+	}
+	look := c.memberRoleLook(guildID, in.User.ID)
+	nameColor := colorHeader
+	if look.colored() {
+		nameColor = rgb(uint32(look.color))
+	}
+	nameColor = withAlpha(nameColor, 0xa3)
+	cmd := "/" + in.Name
+	if m.Type == discord.ContextMenuCommand {
+		cmd = in.Name
+	}
+	return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return centerIn(gtx, 18, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return c.u.picture(gtx, c.authorAvatarURL(guildID, in.User), 16, colorFor(uint64(in.User.ID)), who, -1)
+				}),
+				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return styledName(gtx, oneLine(medium(label(th, 14, nameColor, who))), in.User, look)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					pg := in.User.PrimaryGuild
+					if pg == nil || !pg.Enabled || pg.Tag == "" {
+						return layout.Dimensions{}
+					}
+					return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						defer paint.PushOpacity(gtx.Ops, 0.64).Pop()
+						return c.guildTagChip(gtx, pg.GuildID, pg.Badge, pg.Tag)
+					})
+				}),
+				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+				layout.Rigid(oneLine(label(th, 14, colorMuted, tr("used"))).Layout),
+				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return rounded(gtx, colorMentionB, 3, func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Left: unit.Dp(2), Right: unit.Dp(2)}.Layout(gtx, oneLine(medium(label(th, 14, colorMention, cmd))).Layout)
+					})
+				}),
+			)
 		})
 	})
 }
@@ -1336,7 +1392,7 @@ func (c *chatView) renderContent(m discord.Message) string {
 
 // systemText describes messages that Discord sends on its own.
 func (c *chatView) systemText(m discord.Message) string {
-	name := c.memberName(c.selChannel.GuildID, m.Author.ID, nil)
+	name := c.authorName(c.selChannel.GuildID, m)
 	switch m.Type {
 	case discord.GuildMemberJoinMessage:
 		return "→ " + name + " joined the server."
@@ -1441,22 +1497,45 @@ func botTag(th *material.Theme, u discord.User) layout.Widget {
 	// A verified app has a check before APP, as on Discord.
 	verified := (u.PublicFlags|u.Flags)&discord.VerifiedBot != 0
 	return func(gtx layout.Context) layout.Dimensions {
-		return rounded(gtx, colorAccent, 3, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4), Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !verified {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Right: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return icon(gtx, iconCheck, 12, colorHeader)
-						})
-					}),
-					layout.Rigid(bold(label(th, 10, colorHeader, "APP")).Layout),
-				)
+		// As Discord's: 16 high, 4 to each side, rounded by 4, its text 12
+		// and semibold.
+		return rounded(gtx, colorAccent, 4, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return centerIn(gtx, 16, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if !verified {
+								return layout.Dimensions{}
+							}
+							return layout.Inset{Right: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								return icon(gtx, iconCheck, 14, colorHeader)
+							})
+						}),
+						layout.Rigid(bold(label(th, 12, colorHeader, "APP")).Layout),
+					)
+				})
 			})
 		})
 	}
+}
+
+// onLine lays out w centered on the line of text line measured, with that
+// line's height and baseline, for a row aligned on its baseline to keep
+// icons in the middle of the text and not standing on its baseline.
+func onLine(gtx layout.Context, line layout.Dimensions, w layout.Widget) layout.Dimensions {
+	cgtx := gtx
+	cgtx.Constraints.Min = image.Point{}
+	macro := op.Record(gtx.Ops)
+	d := w(cgtx)
+	call := macro.Stop()
+	if d.Size.X == 0 || line.Size.Y == 0 {
+		call.Add(gtx.Ops)
+		return d
+	}
+	t := op.Offset(image.Pt(0, (line.Size.Y-d.Size.Y)/2)).Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	t.Pop()
+	return layout.Dimensions{Size: image.Pt(d.Size.X, line.Size.Y), Baseline: line.Baseline}
 }
 
 // offset moves what is drawn next by (x, y) until popped.

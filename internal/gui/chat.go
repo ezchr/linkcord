@@ -1144,6 +1144,19 @@ func (c *chatView) voiceAvatarURL(guildID discord.GuildID, vs discord.VoiceState
 	return ""
 }
 
+// authorName is the name a message's author shows with: a webhook's the
+// one it sent, anyone else's as the server calls them, else as the message
+// gives it, as Discord.
+func (c *chatView) authorName(guildID discord.GuildID, m discord.Message) string {
+	if m.WebhookID.IsValid() && m.Author.Username != "" {
+		return m.Author.Username
+	}
+	if n := c.knownName(guildID, m.Author.ID, nil); n != "" {
+		return n
+	}
+	return cmp.Or(m.Author.DisplayOrUsername(), "User")
+}
+
 // memberName is how a user is called in a server: their nickname, display
 // name, or username. member may be nil.
 func (c *chatView) memberName(guildID discord.GuildID, userID discord.UserID, member *discord.Member) string {

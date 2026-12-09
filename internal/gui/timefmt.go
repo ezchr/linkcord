@@ -27,12 +27,13 @@ func clockTimeSeconds(t time.Time) string {
 	return t.Format("3:04:05 PM")
 }
 
-// shortDate is the date in numbers: "12/09/2026", or "09/12/2026".
+// shortDate is the date in numbers, unpadded as Discord's: "12/9/2026",
+// or "9/12/2026".
 func shortDate(t time.Time) string {
 	if uiLang == "es" {
-		return t.Format("02/01/2006")
+		return t.Format("2/1/2006")
 	}
-	return t.Format("01/02/2006")
+	return t.Format("1/2/2006")
 }
 
 var (

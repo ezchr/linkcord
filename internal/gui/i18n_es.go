@@ -1248,6 +1248,7 @@ var spanish = map[string]string{
 	"Use permissions to customise who can do what in this channel.": "Usa los permisos para decidir quién puede hacer qué en este canal.",
 	"Use roles to group your server members and assign permissions.": "Usa los roles para agrupar a los miembros de tu servidor y darles permisos.",
 	"User": "Usuario",
+	"used": "usó",
 	"User Join": "Entra un usuario",
 	"User Leave": "Sale un usuario",
 	"User Limit": "Límite de usuarios",

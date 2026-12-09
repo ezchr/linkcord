@@ -268,7 +268,7 @@ func (c *chatView) layoutMembers(gtx layout.Context) layout.Dimensions {
 			return c.memberItem(gtx, m, func(gtx layout.Context, hovered bool) layout.Dimensions {
 				// Who is offline is dimmed whole, picture too, as Discord.
 				if offline && !hovered {
-					defer paint.PushOpacity(gtx.Ops, 0.45).Pop()
+					defer paint.PushOpacity(gtx.Ops, 0.3).Pop()
 				}
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -395,26 +395,30 @@ func (c *chatView) memberItem(gtx layout.Context, m *discord.Member, w func(gtx 
 // layoutMemberName is the name of a member, cut short to leave room for the
 // tag of the server they wear and the gem of those who boost the server.
 func (c *chatView) layoutMemberName(gtx layout.Context, m *discord.Member, guildID discord.GuildID, name material.LabelStyle, look roleLook) layout.Dimensions {
-	var after []layout.Widget
-	if look.hasIcon() {
-		after = append(after, func(gtx layout.Context) layout.Dimensions { return c.roleIcon(gtx, look, 16) })
+	// As on Discord, no role icon here: it is the chat's. Each mark has
+	// its place after the name and, where not all fit, a rank: Discord's
+	// own first, the server tag before Linkcord's logo.
+	type mark struct {
+		w    layout.Widget
+		rank int
 	}
+	var marks []mark
 	// Bots are marked as in the chat, and who uses Linkcord with its logo.
 	if m.User.Bot {
-		after = append(after, botTag(c.u.th, m.User))
+		marks = append(marks, mark{botTag(c.u.th, m.User), 0})
 	}
 	if c.u.linkcordUsers[m.User.ID] {
-		after = append(after, func(gtx layout.Context) layout.Dimensions { return linkcordLogo(gtx, 14) })
+		marks = append(marks, mark{func(gtx layout.Context) layout.Dimensions { return linkcordLogo(gtx, 14) }, 3})
 	}
 	if pg := m.User.PrimaryGuild; pg != nil && pg.Enabled && pg.Tag != "" {
-		after = append(after, func(gtx layout.Context) layout.Dimensions {
+		marks = append(marks, mark{func(gtx layout.Context) layout.Dimensions {
 			return c.guildTag(gtx, pg.GuildID, pg.Badge, pg.Tag)
-		})
+		}, 1})
 	}
 	if guildID.IsValid() && m.BoostedSince.IsValid() {
-		after = append(after, func(gtx layout.Context) layout.Dimensions {
+		marks = append(marks, mark{func(gtx layout.Context) layout.Dimensions {
 			return boostGem(gtx, 14, colorBoost)
-		})
+		}, 2})
 	}
 	gap := gtx.Dp(6)
 	// The name keeps some room, or all it needs if less: in a narrow place,
@@ -427,22 +431,35 @@ func (c *chatView) layoutMemberName(gtx layout.Context, m *discord.Member, guild
 	// short first: the name keeps a quarter, 48 at least.
 	keep := min(styledName(fgtx, oneLine(name), m.User, look).Size.X, max(gtx.Constraints.Max.X/4, gtx.Dp(48)))
 	nm.Stop()
-	// What follows the name is measured first, so that the name gets the rest.
-	var calls []op.CallOp
-	var sizes []image.Point
-	used := 0
-	for _, w := range after {
+	// What follows the name is measured first, so that the name gets the
+	// rest; the marks are let in by rank and drawn in their places.
+	mcalls := make([]op.CallOp, len(marks))
+	msizes := make([]image.Point, len(marks))
+	for i, mk := range marks {
 		macro := op.Record(gtx.Ops)
 		agtx := gtx
 		agtx.Constraints.Min = image.Point{}
-		dims := w(agtx)
-		call := macro.Stop()
-		if used+gap+dims.Size.X > gtx.Constraints.Max.X-keep {
-			continue
+		msizes[i] = mk.w(agtx).Size
+		mcalls[i] = macro.Stop()
+	}
+	fits := make([]bool, len(marks))
+	used := 0
+	for rank := 0; rank <= 3; rank++ {
+		for i, mk := range marks {
+			if mk.rank != rank || used+gap+msizes[i].X > gtx.Constraints.Max.X-keep {
+				continue
+			}
+			fits[i] = true
+			used += gap + msizes[i].X
 		}
-		calls = append(calls, call)
-		sizes = append(sizes, dims.Size)
-		used += gap + dims.Size.X
+	}
+	var calls []op.CallOp
+	var sizes []image.Point
+	for i := range marks {
+		if fits[i] {
+			calls = append(calls, mcalls[i])
+			sizes = append(sizes, msizes[i])
+		}
 	}
 	ngtx := gtx
 	ngtx.Constraints.Min = image.Point{}
