@@ -65,6 +65,14 @@ func (u *ui) layoutTitleBar(gtx layout.Context) layout.Dimensions {
 	area.Pop()
 
 	layout.Center.Layout(gtx, u.layoutTitle)
+	// Back and forward at its left, as Discord's.
+	if c := u.chat; c != nil && u.screen == screenChat {
+		t := op.Offset(image.Pt(gtx.Dp(8), (size.Y-gtx.Dp(24))/2)).Push(gtx.Ops)
+		ngtx := gtx
+		ngtx.Constraints = layout.Constraints{Max: size}
+		c.layoutNavButtons(ngtx)
+		t.Pop()
+	}
 
 	bw := gtx.Dp(46)
 	btn := func(i int, cl *widget.Clickable, hoverBg color.NRGBA, glyph func(gtx layout.Context, col color.NRGBA)) {

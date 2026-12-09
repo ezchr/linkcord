@@ -370,6 +370,8 @@ type chatView struct {
 	joinThreadBtn, threadMoreBtn widget.Clickable
 	// threadsBtn and bellBtn are a channel's Threads and notifications.
 	threadsBtn, bellBtn widget.Clickable
+	// nav goes back and forward through the channels opened.
+	nav navHistory
 	// callBtn and videoCallBtn call the direct message or group open.
 	callBtn, videoCallBtn widget.Clickable
 	// firstBtn goes to the first message of the channel; loadingNewer is
@@ -1211,6 +1213,7 @@ func (c *chatView) selectChannel(ch discord.Channel) {
 	if c.selChannel != nil && c.selChannel.ID == ch.ID {
 		return
 	}
+	c.nav.note(ch.ID)
 	// Anything but another post of the forum beside takes the whole chat.
 	if !isThread(ch.Type) || ch.ParentID != c.forumPanel.ID {
 		c.forumPanel = discord.Channel{}
@@ -1656,6 +1659,7 @@ func (c *chatView) layout(gtx layout.Context) layout.Dimensions {
 	c.trackPointer(gtx)
 	c.update(gtx)
 	c.updateUnreadKeys(gtx)
+	c.updateNavKeys(gtx)
 	if c.u.chat != c {
 		// Logged out while handling input.
 		return layout.Dimensions{Size: gtx.Constraints.Max}
