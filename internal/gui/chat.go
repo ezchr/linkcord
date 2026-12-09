@@ -2128,11 +2128,7 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 					if isForum(r.ch.Type) {
 						return locked(gtx, privateChannel(r.ch) || c.hiddenChannel(r.ch), forumSign)
 					}
-					ic := dcIconText
-					if privateChannel(r.ch) || c.hiddenChannel(r.ch) {
-						ic = dcIconTextLocked
-					}
-					return ic.Layout(gtx, 20, colorChannel)
+					return c.textChannelIcon(r.ch).Layout(gtx, 20, colorChannel)
 				}
 			}),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
@@ -2621,4 +2617,24 @@ func (c *chatView) markUnread(m discord.Message) {
 			c.u.post(func() { c.sendErr = tr("Could not mark the message unread: ") + err.Error() })
 		}
 	}()
+}
+
+// textChannelIcon is the icon of a channel to write in, as Discord's list
+// has it: the server's rules channel a book, an announcement channel a
+// megaphone, the rest a hash, locked when private.
+func (c *chatView) textChannelIcon(ch discord.Channel) *svgIcon {
+	locked := privateChannel(ch) || c.hiddenChannel(ch)
+	if g, err := c.st.Cabinet.Guild(ch.GuildID); err == nil && g.RulesChannelID == ch.ID {
+		return dcIconRules
+	}
+	if ch.Type == discord.GuildAnnouncement {
+		if locked {
+			return dcIconAnnouncementsLocked
+		}
+		return dcIconAnnouncements
+	}
+	if locked {
+		return dcIconTextLocked
+	}
+	return dcIconText
 }

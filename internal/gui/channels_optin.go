@@ -254,11 +254,13 @@ func (c *chatView) layoutBrowseChannels(gtx layout.Context, guild *discord.Guild
 					return rowItem(gtx, cl, func(gtx layout.Context, hovered bool) layout.Dimensions {
 						return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions { ic := dcIconText
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									ic := c.textChannelIcon(ch)
 									if isVoice(ch.Type) {
 										ic = dcIconVoice
 									}
-									return ic.Layout(gtx, 20, colorMuted) }),
+									return ic.Layout(gtx, 20, colorMuted)
+								}),
 								layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 									return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

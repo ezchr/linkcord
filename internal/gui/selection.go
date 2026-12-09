@@ -171,6 +171,10 @@ func (s *textSelection) text() string {
 			out.WriteString(alt)
 			continue
 		}
+		if span.Get(metaEdited) != nil {
+			// Not part of what the message says.
+			continue
+		}
 		out.WriteString(string(runes[lo:hi]))
 	}
 	return out.String()

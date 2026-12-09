@@ -246,6 +246,7 @@ func (t TextStyle) Layout(gtx layout.Context, spanFn func(gtx layout.Context, id
 	var (
 		lineDims       image.Point
 		lineAscent     int
+		lineDescent    int
 		overallSize    image.Point
 		lineShapes     []spanShape
 		lineStartIndex int
@@ -284,6 +285,14 @@ func (t TextStyle) Layout(gtx layout.Context, spanFn func(gtx layout.Context, id
 			if lineAscent < res.ascent {
 				lineAscent = res.ascent
 			}
+			// The spans of a line share its baseline: the line is as tall
+			// as the highest ascent and the deepest descent.
+			if d := res.height - res.ascent; lineDescent < d {
+				lineDescent = d
+			}
+			if lineDims.Y < lineAscent+lineDescent {
+				lineDims.Y = lineAscent + lineDescent
+			}
 
 			// update the width of the overall text
 			if overallSize.X < lineDims.X {
@@ -299,7 +308,9 @@ func (t TextStyle) Layout(gtx layout.Context, spanFn func(gtx layout.Context, id
 			for i, shape := range lineShapes {
 				// lay out this span
 				span = spans[i+lineStartIndex]
-				shape.offset.Y = overallSize.Y
+				// On the line's baseline, as browsers put text of
+				// different sizes.
+				shape.offset.Y = overallSize.Y + lineAscent - shape.ascent
 				span.Layout(gtx, shape)
 
 				if spanFn == nil {
@@ -357,6 +368,7 @@ func (t TextStyle) Layout(gtx layout.Context, spanFn func(gtx layout.Context, id
 			overallSize.Y += effectiveLineHeight
 			lineDims = image.Point{}
 			lineAscent = 0
+			lineDescent = 0
 		}
 
 		// if the current span breaks across lines

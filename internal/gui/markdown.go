@@ -116,6 +116,8 @@ const (
 	metaEmoji = "emoji"
 	// metaCopy is what copying a span gives in place of its content.
 	metaCopy = "copy"
+	// metaEdited is the "(edited)" at the end of a message.
+	metaEdited = "edited"
 )
 
 var (
@@ -359,7 +361,12 @@ func isWordByte(b byte) bool {
 
 // layoutContent lays out the content of a message with its formatting.
 func (c *chatView) layoutContent(gtx layout.Context, m discord.Message) layout.Dimensions {
-	return c.layoutRich(gtx, c.richState(m.ID), m, m.Content, 15)
+	s := c.richState(m.ID)
+	// "(edited)" ends the text, as on Discord; what it said before opens
+	// from it when Linkcord knows that.
+	s.edited = m.EditedTimestamp.IsValid()
+	s.editedLink = s.edited && len(c.edits[m.ID]) > 0
+	return c.layoutRich(gtx, s, m, m.Content, 15)
 }
 
 // layoutText lays out text of message m with Discord's formatting, such as
@@ -407,6 +414,12 @@ func (c *chatView) layoutRich(gtx layout.Context, state *richtextState, m discor
 		if s, _ := span.Get(metaSpoiler).(string); s != "" {
 			c.revealed[m.ID] = true
 		}
+		if span.Get(metaEdited) != nil && state.editedLink {
+			if c.showEdits == nil {
+				c.showEdits = make(map[discord.MessageID]bool)
+			}
+			c.showEdits[m.ID] = !c.showEdits[m.ID]
+		}
 	}
 
 	c.updateSelection(gtx, state)
@@ -415,10 +428,13 @@ func (c *chatView) layoutRich(gtx layout.Context, state *richtextState, m discor
 	// Re-parse only when the message, its spoilers, the colors or the minute
 	// change (the minute keeps "5 minutes ago" timestamps and mention names
 	// fresh).
-	key := fmt.Sprintf("%v|%v|%d|%d|%v|%s", m.EditedTimestamp, revealed, themeGen, time.Now().Unix()/60, size, text)
+	key := fmt.Sprintf("%v|%v|%d|%d|%v|%v|%v|%s", m.EditedTimestamp, revealed, themeGen, time.Now().Unix()/60, size, state.edited, state.editedLink, text)
 	if state.key != key {
 		state.key = key
 		state.parts, state.all = c.buildContent(m, text, size, revealed)
+		if state.edited {
+			state.parts, state.all = editedSpan(state.parts, state.all, state.editedLink)
+		}
 	}
 	// Every block draws from the one state, so that the spans keep their
 	// indices from frame to frame. The blocks are stacked by hand, so that
@@ -577,6 +593,9 @@ func (c *chatView) richSlice(gtx layout.Context, state *richtextState, all []ric
 // message, which is split in blocks that each need their own state.
 type richtextState struct {
 	blocks map[int]*richtext.InteractiveText
+	// edited ends the text with "(edited)", which editedLink makes open
+	// what the message said before.
+	edited, editedLink bool
 
 	// The parsed content (see layoutContent) and what it was parsed from.
 	key   string
@@ -644,4 +663,21 @@ func unbreakable(s string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// editedSpan ends the text with Discord's "(edited)", small and faint, on
+// the line of its last words; after a code block, on a line of its own.
+func editedSpan(parts []contentPart, all []richtext.SpanStyle, link bool) ([]contentPart, []richtext.SpanStyle) {
+	sp := richtext.SpanStyle{Content: " " + tr("(edited)"), Size: 10, Color: colorMuted}
+	if link {
+		sp.Color = colorLink
+		sp.Interactive = true
+	}
+	sp.Set(metaEdited, "1")
+	if n := len(parts); n > 0 && parts[n-1].kind != blockCode && parts[n-1].start+parts[n-1].n == len(all) {
+		parts[n-1].n++
+		return parts, append(all, sp)
+	}
+	parts = append(parts, contentPart{kind: blockText, start: len(all), n: 1})
+	return parts, append(all, sp)
 }

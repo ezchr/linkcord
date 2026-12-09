@@ -1,11 +1,9 @@
 package gui
 
 import (
-	"fmt"
 	"image"
 	"time"
 
-	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -35,34 +33,6 @@ func (c *chatView) noteEdit(old, new discord.Message) {
 		c.edits = make(map[discord.MessageID][]editVersion)
 	}
 	c.edits[old.ID] = append(c.edits[old.ID], editVersion{old.Content, at})
-}
-
-// editClickIndex is the clickable of a message's "(edited)".
-const editClickIndex = 20
-
-// layoutEditedMark is "(edited)" under a message, which opens what it said
-// before when that is known.
-func (c *chatView) layoutEditedMark(gtx layout.Context, m discord.Message) layout.Dimensions {
-	th := c.u.th
-	versions := c.edits[m.ID]
-	if len(versions) == 0 {
-		return label(th, 11, colorMuted, "(edited)").Layout(gtx)
-	}
-	cl := c.msgClick(m.ID, editClickIndex)
-	if cl.Clicked(gtx) {
-		if c.showEdits == nil {
-			c.showEdits = make(map[discord.MessageID]bool)
-		}
-		c.showEdits[m.ID] = !c.showEdits[m.ID]
-	}
-	txt := fmt.Sprintf(tr("(edited · %d before, show)"), len(versions))
-	if c.showEdits[m.ID] {
-		txt = tr("(edited · hide what it said before)")
-	}
-	return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		return label(th, 11, colorLink, txt).Layout(gtx)
-	})
 }
 
 // layoutEditHistory is what a message said before, the oldest first, each

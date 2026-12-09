@@ -53,7 +53,7 @@ func (u *ui) startDemo() {
 	}}, false)
 
 	// A server with the decorated names that many servers use.
-	guild := discord.Guild{ID: discord.GuildID(id(100)), Name: "Demo Server", OwnerID: me.ID, NitroBoost: discord.NitroLevel2, NitroBoosters: 9, Features: []discord.GuildFeature{"COMMUNITY"}}
+	guild := discord.Guild{ID: discord.GuildID(id(100)), Name: "Demo Server", OwnerID: me.ID, NitroBoost: discord.NitroLevel2, NitroBoosters: 9, Features: []discord.GuildFeature{"COMMUNITY"}, RulesChannelID: discord.ChannelID(id(120))}
 	cab.GuildSet(&guild, false)
 	roles := []discord.Role{
 		{ID: discord.RoleID(id(101)), Name: "Moderators", Color: 0x2ecc71, Position: 3, Hoist: true, Permissions: discord.PermissionAdministrator},
@@ -98,7 +98,7 @@ func (u *ui) startDemo() {
 	voiceCat := discord.Channel{ID: discord.ChannelID(id(111)), GuildID: guild.ID, Type: discord.GuildCategory, Name: "🔊 VOICE", Position: 2}
 	channels := []discord.Channel{
 		{ID: discord.ChannelID(id(120)), GuildID: guild.ID, Type: discord.GuildText, Name: "╭・━━-👋-welcome", Position: 0, Topic: "Welcome to the demo server ✨"},
-		{ID: discord.ChannelID(id(121)), GuildID: guild.ID, Type: discord.GuildText, Name: "├・━━-💀-goodbye", Position: 1},
+		{ID: discord.ChannelID(id(121)), GuildID: guild.ID, Type: discord.GuildAnnouncement, Name: "├・━━-💀-goodbye", Position: 1},
 		{ID: discord.ChannelID(id(122)), GuildID: guild.ID, Type: discord.GuildText, Name: "╰・━━-🔴-streams", Position: 2},
 		{ID: discord.ChannelID(id(123)), GuildID: guild.ID, Type: discord.GuildText, Name: "🔒private🔒", Position: 3, ParentID: cat.ID,
 			// Hidden from everyone but some, which shows a lock.
@@ -151,7 +151,9 @@ func (u *ui) startDemo() {
 	add(channels[0].ID, guild.ID, users[1], 5*time.Hour-time.Minute, "anyone up for *cs 1.6*? ~~not now~~ maybe later", func(m *discord.Message) {
 		deleted = *m
 	})
-	add(channels[0].ID, guild.ID, users[0], 5*time.Hour-2*time.Minute, "count me in <:StareNeutral:612368399732965376> but I'm winning", nil)
+	add(channels[0].ID, guild.ID, users[0], 5*time.Hour-2*time.Minute, "count me in <:StareNeutral:612368399732965376> but I'm winning", func(m *discord.Message) {
+		m.EditedTimestamp = discord.NewTimestamp(time.Now().Add(-4 * time.Hour))
+	})
 	add(channels[0].ID, guild.ID, users[0], 5*time.Hour-3*time.Minute, "<a:StareNodGIF:614322540332056577><:StareNeutral:612368399732965376>", nil)
 	add(channels[0].ID, guild.ID, users[2], 4*time.Hour, "Check this out: `go build ./...`, then\n```\nlinkcord.exe --demo\n```\nworks on Windows 7 😎", nil)
 	add(channels[0].ID, guild.ID, me, 3*time.Hour, "> this is a quote\nAnd this is a ||spoiler|| with https://github.com/ezchr/linkcord", func(m *discord.Message) {

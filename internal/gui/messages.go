@@ -107,7 +107,7 @@ func (c *chatView) chatHeaderFor(gtx layout.Context, title string, ch *discord.C
 					if name, ok := strings.CutPrefix(title, "# "); ok {
 						// A server's channel: Discord's icon, then its name.
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return dcIconText.Layout(gtx, 24, colorChannel) }),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.textChannelIcon(*ch).Layout(gtx, 24, colorChannel) }),
 							layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 							layout.Rigid(oneLine(bold(label(th, 16, colorHeader, name))).Layout),
 						)
@@ -614,7 +614,6 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.layoutEditHistory(gtx, m) }),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.layoutContent(gtx, m) }),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.layoutEditedMark(gtx, m) }),
 							)
 						}
 						return c.layoutContent(gtx, m)
