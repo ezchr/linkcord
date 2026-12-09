@@ -367,7 +367,8 @@ func (c *chatView) layoutContent(gtx layout.Context, m discord.Message) layout.D
 	// from it when Linkcord knows that.
 	s.edited = m.EditedTimestamp.IsValid()
 	s.editedLink = s.edited && len(c.edits[m.ID]) > 0
-	return c.layoutRich(gtx, s, m, m.Content, 15)
+	// 16 with lines 22 apart, Discord's 1rem and 1.375rem.
+	return c.layoutRich(gtx, s, m, m.Content, 16)
 }
 
 // layoutText lays out text of message m with Discord's formatting, such as
@@ -561,6 +562,11 @@ func (c *chatView) buildContent(m discord.Message, text string, size unit.Sp, re
 // origin of the whole text by off.
 func (c *chatView) richSlice(gtx layout.Context, state *richtextState, all []richtext.SpanStyle, start, end int, off image.Point) layout.Dimensions {
 	t := richtext.Text(state.block(start), c.u.th.Shaper, all[start:end]...)
+	if len(all) > start && all[start].Size == 16 {
+		// A message's lines as far apart as Discord's; taller ones, as
+		// with big emoji, keep their height.
+		t.LineHeight, t.LineHeightScale = 22, 1
+	}
 	var pieces []styledtext.SpanPiece
 	t.Pieces = &pieces
 	defer func() {

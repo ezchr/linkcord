@@ -304,13 +304,30 @@ func (t TextStyle) Layout(gtx layout.Context, spanFn func(gtx layout.Context, id
 		// if we are breaking the current span across lines or we are on the
 		// last span, lay out all of the spans for the line.
 		if res.multiLine || res.endedWithNewline || i == len(spans)-1 || forceToNextLine {
+			// When we have lineHeight set, use it as the line height.
+			// Otherwise, use the largest span size, then scale by LineHeightScale.
+			effectiveLineHeight := lineDims.Y
+			if t.LineHeight != 0 {
+				effectiveLineHeight = lineHeightPx
+			}
+			effectiveLineHeight = int(float32(effectiveLineHeight) * lineHeightScale)
+			// A line with something taller than the height asked for, as a
+			// picture, is not cut; one shorter has the room left above and
+			// below it, as CSS's line-height.
+			lead := 0
+			if t.LineHeight != 0 {
+				if effectiveLineHeight < lineDims.Y {
+					effectiveLineHeight = lineDims.Y
+				}
+				lead = (effectiveLineHeight - lineDims.Y) / 2
+			}
 			lineMacro := op.Record(gtx.Ops)
 			for i, shape := range lineShapes {
 				// lay out this span
 				span = spans[i+lineStartIndex]
 				// On the line's baseline, as browsers put text of
 				// different sizes.
-				shape.offset.Y = overallSize.Y + lineAscent - shape.ascent
+				shape.offset.Y = overallSize.Y + lead + lineAscent - shape.ascent
 				span.Layout(gtx, shape)
 
 				if spanFn == nil {
@@ -345,13 +362,6 @@ func (t TextStyle) Layout(gtx layout.Context, spanFn func(gtx layout.Context, id
 			lineCall.Add(gtx.Ops)
 			stack.Pop()
 
-			// When we have lineHeight set, use it as the line height.
-			// Otherwise, use the largest span size, then scale by LineHeightScale.
-			effectiveLineHeight := lineDims.Y
-			if t.LineHeight != 0 {
-				effectiveLineHeight = lineHeightPx
-			}
-			effectiveLineHeight = int(float32(effectiveLineHeight) * lineHeightScale)
 			if t.Pieces != nil {
 				for _, shape := range lineShapes {
 					x := pad + shape.offset.X

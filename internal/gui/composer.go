@@ -706,7 +706,7 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 											}
 											e := material.Editor(th, &c.composer, "")
 											e.Color = colorText
-											e.TextSize = 15
+											e.TextSize = 16
 											e.SelectionColor = withAlpha(colorAccent, 0x60)
 											// The mentions picked show in their box, as once sent,
 											// drawn under the text.
@@ -717,7 +717,7 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 												// On one line, cut short with "…" as Discord's.
 												hgtx := gtx
 												hgtx.Constraints.Min = image.Point{}
-												oneLine(label(th, 15, colorMuted, tr(hint))).Layout(hgtx)
+												oneLine(label(th, 16, colorMuted, tr(hint))).Layout(hgtx)
 											}
 											c.paintComposerMentions(gtx, d.Size)
 											call.Add(gtx.Ops)
