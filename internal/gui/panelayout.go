@@ -10,6 +10,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 )
 
 // paneLayout is where the user put each bar of the window: the server list
@@ -407,6 +408,16 @@ func (c *chatView) layoutColumns(gtx layout.Context) {
 		sideW = min(gtx.Dp(420), max(size.X-besides-channels-gtx.Dp(320), gtx.Dp(260)))
 	}
 	r := placePanes(l, area, serverW, channels, sideW, searching || showMembers)
+	// The chat's header goes on over the members at its right, with the
+	// search box there, as Discord's.
+	c.searchOverSide = (searching || showMembers) && c.selChannel != nil && !r.side.Empty() &&
+		r.side.Min.X >= r.chat.Max.X && r.side.Min.Y == r.chat.Min.Y && r.side.Dx() >= gtx.Dp(160)
+	sideHeader := image.Rectangle{}
+	if c.searchOverSide {
+		sideHeader = r.side
+		sideHeader.Max.Y = min(sideHeader.Min.Y+gtx.Dp(48), r.side.Max.Y)
+		r.side.Min.Y = sideHeader.Max.Y
+	}
 	c.cols = r
 	c.comp.paneX, c.comp.paneW, c.comp.paneBottom = r.chat.Min.X, r.chat.Dx(), r.chat.Max.Y
 
@@ -444,6 +455,17 @@ func (c *chatView) layoutColumns(gtx layout.Context) {
 		t.Pop()
 	}
 	layoutPane(gtx, r.chat, c.paneFill(colorChat, paneAlphaChat), c.layoutMessages)
+	if !sideHeader.Empty() {
+		layoutPane(gtx, sideHeader, c.paneFill(colorChat, paneAlphaChat), func(gtx layout.Context) layout.Dimensions {
+			size := gtx.Constraints.Max
+			paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Min: image.Pt(0, size.Y-1), Max: size}.Op())
+			layout.Inset{Left: unit.Dp(12), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.Y = size.Y
+				return vcenter(gtx, c.layoutSearchBox)
+			})
+			return layout.Dimensions{Size: size}
+		})
+	}
 	switch {
 	case searching:
 		layoutPane(gtx, r.side, c.paneFill(colorSidebar, paneAlphaSidebar), c.layoutSearchResults)

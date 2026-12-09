@@ -61,7 +61,8 @@ func (c *chatView) layoutUpdateButton(gtx layout.Context) layout.Dimensions {
 	if n.btn.Clicked(gtx) {
 		c.u.restartForUpdate()
 	}
-	return iconButton(gtx, &n.btn, iconUpdate, colorGreen, colorGreen)
+	// Discord's green arrow.
+	return svgButton(gtx, &n.btn, dcIconDownload, colorGreen, colorGreen)
 }
 
 // restartForUpdate starts Linkcord again once this one has closed, which

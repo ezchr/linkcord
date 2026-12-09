@@ -241,17 +241,21 @@ func (c *chatView) layoutSearchBox(gtx layout.Context) layout.Dimensions {
 			hint = "Search " + g.Name
 		}
 	}
-	w := gtx.Dp(220)
-	if s.focused {
-		w = gtx.Dp(300)
+	// 244 wide as Discord's, less where the header has no room.
+	w := gtx.Dp(244)
+	if c.searchOverSide {
+		w = gtx.Constraints.Max.X
+	} else {
+		w = max(min(w, gtx.Constraints.Max.X-gtx.Dp(108)), 0)
 	}
-	// What is left beside the title, and the buttons after it: the first
-	// message, the members and the inbox.
-	w = max(min(w, gtx.Constraints.Max.X-gtx.Dp(108)), 0)
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	// As Discord's: outlined, rounded by 8, 32 high, its magnifier at the
 	// right.
-	return layout.Inset{Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	right := unit.Dp(8)
+	if c.searchOverSide {
+		right = 0
+	}
+	return layout.Inset{Right: right}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return roundedOutlined(gtx, colorServers, 8, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			gtx.Constraints.Min.Y = gtx.Dp(32)

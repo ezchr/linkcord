@@ -372,6 +372,9 @@ type chatView struct {
 	threadsBtn, bellBtn widget.Clickable
 	// nav goes back and forward through the channels opened.
 	nav navHistory
+	// searchOverSide puts the search box over the members, as Discord's
+	// header goes across them.
+	searchOverSide bool
 	// callBtn and videoCallBtn call the direct message or group open.
 	callBtn, videoCallBtn widget.Clickable
 	// firstBtn goes to the first message of the channel; loadingNewer is

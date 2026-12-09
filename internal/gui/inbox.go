@@ -505,17 +505,13 @@ func (c *chatView) layoutInbox(gtx layout.Context) {
 	if !b.open || c.viewerOnly {
 		return
 	}
-	paneX, paneW := c.comp.paneX, c.comp.paneW
-	if paneW <= 0 {
-		paneX, paneW = 0, gtx.Constraints.Max.X
-	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &b.dismiss, Kinds: pointer.Press})
 		if !ok {
 			break
 		}
-		// The button toggles the inbox itself.
-		if e, ok := ev.(pointer.Event); ok && !(e.Position.Y < float32(gtx.Dp(48)) && e.Position.X >= float32(paneX+paneW-gtx.Dp(44))) {
+		// The button, in the title bar, toggles the inbox itself.
+		if _, ok := ev.(pointer.Event); ok {
 			b.open = false
 			return
 		}
@@ -531,17 +527,18 @@ func (c *chatView) layoutInbox(gtx layout.Context) {
 	}
 	margin := gtx.Dp(8)
 	w := min(gtx.Dp(460), gtx.Constraints.Max.X-2*margin)
-	h := min(gtx.Dp(620), gtx.Constraints.Max.Y-gtx.Dp(44)-margin)
+	h := min(gtx.Dp(620), gtx.Constraints.Max.Y-gtx.Dp(4)-margin)
 	if w <= 0 || h <= 0 {
 		return
 	}
-	x := max(paneX+paneW-w-margin, margin)
+	// Under its button in the title bar, at the window's right.
+	x := max(gtx.Constraints.Max.X-w-margin, margin)
 	pgtx := gtx
 	pgtx.Constraints = layout.Exact(image.Pt(w, h))
 	macro := op.Record(gtx.Ops)
 	dims := rounded(pgtx, colorMenu, 8, c.layoutInboxPopup)
 	call := macro.Stop()
-	t := op.Offset(image.Pt(x, gtx.Dp(44))).Push(gtx.Ops)
+	t := op.Offset(image.Pt(x, gtx.Dp(4))).Push(gtx.Ops)
 	solid(gtx, &b.popup, dims)
 	call.Add(gtx.Ops)
 	t.Pop()

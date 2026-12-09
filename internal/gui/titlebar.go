@@ -26,6 +26,7 @@ type titleBar struct {
 	// mode is the window's, as the last ConfigEvent said.
 	mode                     app.WindowMode
 	minBtn, maxBtn, closeBtn widget.Clickable
+	helpBtn                  widget.Clickable
 }
 
 // titleBarHeight is Discord's --custom-app-top-bar-height.
@@ -65,12 +66,30 @@ func (u *ui) layoutTitleBar(gtx layout.Context) layout.Dimensions {
 	area.Pop()
 
 	layout.Center.Layout(gtx, u.layoutTitle)
-	// Back and forward at its left, as Discord's.
+	// Back and forward at its left, and the inbox, help and the update
+	// before the window's buttons, as Discord's.
 	if c := u.chat; c != nil && u.screen == screenChat {
 		t := op.Offset(image.Pt(gtx.Dp(8), (size.Y-gtx.Dp(24))/2)).Push(gtx.Ops)
 		ngtx := gtx
 		ngtx.Constraints = layout.Constraints{Max: size}
 		c.layoutNavButtons(ngtx)
+		t.Pop()
+		if b.helpBtn.Clicked(gtx) {
+			openLink("https://support.discord.com")
+		}
+		macro := op.Record(gtx.Ops)
+		rgtx := gtx
+		rgtx.Constraints = layout.Constraints{Max: size}
+		dims := layout.Flex{Alignment: layout.Middle}.Layout(rgtx,
+			layout.Rigid(c.layoutInboxButton),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return svgButton(gtx, &b.helpBtn, dcIconHelp, colorMuted, colorHeader)
+			}),
+			layout.Rigid(c.layoutUpdateButton),
+		)
+		call := macro.Stop()
+		t = op.Offset(image.Pt(size.X-3*gtx.Dp(46)-gtx.Dp(8)-dims.Size.X, (size.Y-dims.Size.Y)/2)).Push(gtx.Ops)
+		call.Add(gtx.Ops)
 		t.Pop()
 	}
 

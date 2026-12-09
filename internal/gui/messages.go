@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"os"
 	"fmt"
 	"image"
 	"net/url"
@@ -157,8 +158,9 @@ func (c *chatView) chatHeaderFor(gtx layout.Context, title string, ch *discord.C
 						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout))
 				})
 			}),
-			// In Discord's order: pins, members, then the search box; after
-			// it, Linkcord's: the first message, the update and the inbox.
+			// In Discord's order: threads, the bell, pins, members, then the
+			// search box, which is over the members when they show; and
+			// Linkcord's first message.
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				// A post beside its forum has them in its own panel.
 				if c.selChannel == nil || ch.ID != c.selChannel.ID {
@@ -181,10 +183,6 @@ func (c *chatView) chatHeaderFor(gtx layout.Context, title string, ch *discord.C
 					return svgButton(gtx, &c.membersToggle, dcIconMembers, col, colorHeader)
 				})
 			}),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return vcenter(gtx, c.layoutSearchBox)
-			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				// To the first message of the channel.
 				return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -192,10 +190,12 @@ func (c *chatView) chatHeaderFor(gtx layout.Context, title string, ch *discord.C
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return vcenter(gtx, c.layoutUpdateButton)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return vcenter(gtx, c.layoutInboxButton)
+				if c.searchOverSide {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Left: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return vcenter(gtx, c.layoutSearchBox)
+				})
 			}),
 		)
 	})
@@ -874,6 +874,10 @@ func (c *chatView) linkClick(url string) *widget.Clickable {
 
 // openLink opens url in the default browser.
 func openLink(url string) {
+	// The render tests click without a browser to open.
+	if os.Getenv("LINKCORD_RENDER") != "" {
+		return
+	}
 	go open.Run(url)
 }
 
