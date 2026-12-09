@@ -283,7 +283,7 @@ func (c *chatView) layoutPoll(gtx layout.Context, m discord.Message) layout.Dime
 		})
 	}))
 	return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return rounded(gtx, colorSidebar, 8, func(gtx layout.Context) layout.Dimensions {
+		return rounded(gtx, colorCard, 8, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.UniformInset(unit.Dp(14)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)

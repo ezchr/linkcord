@@ -700,7 +700,7 @@ func (c *chatView) layoutContainer(gtx layout.Context, m discord.Message, key st
 			})
 		}))
 	}
-	return rounded(gtx, colorSidebar, 8, func(gtx layout.Context) layout.Dimensions {
+	return rounded(gtx, colorCard, 8, func(gtx layout.Context) layout.Dimensions {
 		dims := layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: unit.Dp(14), Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 		})

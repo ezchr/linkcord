@@ -324,6 +324,14 @@ func (c *chatView) guildMenuItems() []menuItem {
 			c.menu.stay = true
 		}},
 	)
+	// A community server lists only the channels followed, unless all are
+	// shown, as Discord's Show All Channels.
+	if slices.Contains(g.Features, discord.GuildFeature("COMMUNITY")) {
+		items = append(items, menuItem{text: "Show All Channels", check: checked(!c.optInOn(guildID)), lead: dcMenuIcon(dcIconHideMuted, colorText), act: func() {
+			c.setShowAll(guildID, c.optInOn(guildID))
+			c.menu.stay = true
+		}})
+	}
 	if g.OwnerID != c.me.ID {
 		items = append(items, menuItem{sep: true}, menuItem{text: "Leave Server", col: colorRed, lead: dcMenuIcon(dcIconLeave, colorRed), act: func() { c.askLeaveGuild(guildID, g.Name) }})
 	}

@@ -45,7 +45,12 @@ func (c *chatView) membersShown() bool {
 	case discord.GuildText, discord.GuildAnnouncement:
 		return true
 	}
-	return false
+	if isForum(ch.Type) {
+		// Forums too, as on Discord.
+		return true
+	}
+	// A thread lists who is in it.
+	return isThread(ch.Type)
 }
 
 // requestMembers asks the gateway for the member list of the selected
@@ -53,6 +58,13 @@ func (c *chatView) membersShown() bool {
 func (c *chatView) requestMembers(chunk int) {
 	ch := c.selChannel
 	if c.demo || ch == nil || !ch.GuildID.IsValid() || chunk <= c.memberChunk && chunk != 0 {
+		return
+	}
+	if isThread(ch.Type) {
+		// Who is in a thread is asked of its own.
+		if chunk == 0 {
+			c.fetchThreadMembers(*ch)
+		}
 		return
 	}
 	c.memberChunk = max(c.memberChunk, chunk)
@@ -87,6 +99,10 @@ func (c *chatView) rebuildMembers() {
 	}
 	if c.demo {
 		c.demoMembers(ch.GuildID)
+		return
+	}
+	if isThread(ch.Type) {
+		c.threadMemberRows(*ch)
 		return
 	}
 	list, err := c.st.MemberState.GetMemberList(ch.GuildID, ch.ID)
@@ -385,7 +401,7 @@ func (c *chatView) layoutMemberName(gtx layout.Context, m *discord.Member, guild
 	}
 	// Bots are marked as in the chat, and who uses Linkcord with its logo.
 	if m.User.Bot {
-		after = append(after, botTag(c.u.th))
+		after = append(after, botTag(c.u.th, m.User))
 	}
 	if c.u.linkcordUsers[m.User.ID] {
 		after = append(after, func(gtx layout.Context) layout.Dimensions { return linkcordLogo(gtx, 14) })
@@ -401,13 +417,15 @@ func (c *chatView) layoutMemberName(gtx layout.Context, m *discord.Member, guild
 		})
 	}
 	gap := gtx.Dp(6)
-	// The name keeps at least half the room, or all it needs if less: in a
-	// narrow place, as the user's own panel, the marks after it took it all,
-	// and the name was gone. Marks that do not fit then are left out.
+	// The name keeps some room, or all it needs if less: in a narrow place,
+	// as the user's own panel, the marks after it took it all, and the name
+	// was gone. Marks that do not fit then are left out.
 	nm := op.Record(gtx.Ops)
 	fgtx := gtx
 	fgtx.Constraints.Min = image.Point{}
-	keep := min(styledName(fgtx, oneLine(name), m.User, look).Size.X, gtx.Constraints.Max.X/2)
+	// The tag and marks before more of the name, as Discord cuts the name
+	// short first: the name keeps a quarter, 48 at least.
+	keep := min(styledName(fgtx, oneLine(name), m.User, look).Size.X, max(gtx.Constraints.Max.X/4, gtx.Dp(48)))
 	nm.Stop()
 	// What follows the name is measured first, so that the name gets the rest.
 	var calls []op.CallOp

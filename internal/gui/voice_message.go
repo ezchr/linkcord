@@ -233,7 +233,7 @@ func (c *chatView) layoutVoiceMessage(gtx layout.Context, a discord.Attachment) 
 
 	return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
-		return rounded(gtx, colorSidebar, 22, func(gtx layout.Context) layout.Dimensions {
+		return rounded(gtx, colorCard, 22, func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {

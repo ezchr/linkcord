@@ -40,11 +40,12 @@ var nameFonts = map[int]string{
 	14: "4841dace333e9054", // Orbitron, "Mainframe"
 	15: "c00df4f25667809b", // New Rocker, "Headbang"
 	16: "aa59ae54ce7e540a", // Kalam, "Journal"
+	17: "a7bafac436428e6c", // Hexagon, "Pricedown", the font of a campaign
 }
 
 // needName is the bit of fontNeeds of the name font id, past those of
 // scripts.
-func needName(id int) uint32 { return 1 << (15 + id) }
+func needName(id int) uint64 { return 1 << (15 + id) }
 
 // nameTypeface is what the font of id is called in the shaper, apart from
 // any other font so that no other text is drawn in it.
@@ -135,15 +136,13 @@ func styledName(gtx layout.Context, l material.LabelStyle, user discord.User, lo
 	if look.gradient() {
 		return gradientName(gtx, l, nameRGB(uint32(look.color), l.Color.A), nameRGB(uint32(look.second), l.Color.A))
 	}
+	// A role's color wins in a server; without one, the name keeps its own
+	// colors and effect there too, as Linkcord chooses (Discord shows the
+	// font alone in servers).
 	if st == nil || len(st.Colors) == 0 || look.colored() {
 		return l.Layout(gtx)
 	}
-	first := nameRGB(st.Colors[0], l.Color.A)
-	if st.EffectID != discord.DisplayNameEffectGradient || len(st.Colors) < 2 {
-		l.Color = first
-		return l.Layout(gtx)
-	}
-	return gradientName(gtx, l, first, nameRGB(st.Colors[1], l.Color.A))
+	return effectName(gtx, l, st)
 }
 
 // gradientName draws l with its color fading from first to second across the

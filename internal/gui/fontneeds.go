@@ -22,7 +22,7 @@ const (
 var (
 	// fontNeeds are the fonts text has needed, fontsLoaded those in the
 	// shaper.
-	fontNeeds, fontsLoaded atomic.Uint32
+	fontNeeds, fontsLoaded atomic.Uint64
 	// onFontNeeds makes the shaper again, once text needs more fonts.
 	onFontNeeds func()
 )
@@ -54,7 +54,7 @@ func noteText(s string) {
 }
 
 func noteRunes(s string) {
-	var need uint32
+	var need uint64
 	for _, r := range s {
 		switch {
 		case r >= 0x0900 && r <= 0x0DFF:

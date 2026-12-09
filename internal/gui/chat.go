@@ -142,6 +142,8 @@ type chatView struct {
 	// stream whose card shows while its streamer is hovered.
 	previews map[string]*streamPreview
 	live     liveHover
+	// threadMembers are who is in each thread opened.
+	threadMembers threadMembers
 	// hiddenMsgs are others' messages deleted for this screen only.
 	hiddenMsgs map[discord.MessageID]bool
 	// textView is the text file open to read, if any.
@@ -981,6 +983,14 @@ func (c *chatView) rebuildRows() {
 		return
 	}
 	hideMuted := c.u.app.hidesMuted(c.selGuild)
+	// Only the channels followed, where the user chose so in Channels &
+	// Roles, and the one open.
+	optIn := c.optInOn(c.selGuild)
+	follows := c.followed(c.selGuild)
+	var open discord.ChannelID
+	if c.selChannel != nil {
+		open = c.selChannel.ID
+	}
 	var top, categories, pinned []discord.Channel
 	children := make(map[discord.ChannelID][]discord.Channel)
 	for _, ch := range channels {
@@ -992,6 +1002,7 @@ func (c *chatView) rebuildRows() {
 		case isThread(ch.Type):
 			// Listed under their channel.
 		case !c.can(ch.ID, discord.PermissionViewChannel) && !c.u.app.ShowHiddenChannels:
+		case optIn && !isFollowed(follows, ch) && ch.ID != open:
 		case hideMuted && c.st.ChannelIsMuted(ch.ID, ningen.UnreadOpts{}):
 		case slices.Contains(c.u.app.PinnedChannels, ch.ID):
 			pinned = append(pinned, ch)
@@ -2217,10 +2228,13 @@ func (c *chatView) layoutVoiceMember(gtx layout.Context, r channelRow, hovered b
 	th := c.u.th
 	// Hovering someone who streams shows their stream, as Discord.
 	c.hoverLive(r, hovered)
-	ring := colorSidebar
-	// See-through, darkened: the background picture shows behind the row,
-	// as the user wanted, not a solid box over it.
-	bg := withAlpha(rgb(0x000000), 0xa8)
+	ring := colorChannels
+	// No box, as on Discord; over a background picture, a see-through dark
+	// one, for the names to read.
+	bg := colorT{}
+	if c.pictureShown {
+		bg = withAlpha(rgb(0x000000), 0xa8)
+	}
 	if hovered {
 		bg, ring = withAlpha(colorHover, 0xd8), colorHover
 	}

@@ -267,7 +267,7 @@ func (c *chatView) layoutMediaFallback(gtx layout.Context, title, detail, target
 			if target != "" {
 				pointer.CursorPointer.Add(gtx.Ops)
 			}
-			return rounded(gtx, colorSidebar, 6, func(gtx layout.Context) layout.Dimensions {
+			return rounded(gtx, colorCard, 6, func(gtx layout.Context) layout.Dimensions {
 				return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(oneLine(label(c.u.th, 14, colorText, title)).Layout),
@@ -345,7 +345,7 @@ func (c *chatView) layoutVideo(gtx layout.Context, p mediaPreview) layout.Dimens
 			if active && frame != nil {
 				layoutVideoPicture(gtx, frame)
 			} else {
-				paint.FillShape(gtx.Ops, colorSidebar, clip.Rect(r).Op())
+				paint.FillShape(gtx.Ops, colorCard, clip.Rect(r).Op())
 				source := mediaURL(p.proxy, p.original, size.X, size.Y)
 				if img := c.u.images.get(source, max(size.X, size.Y)); img != nil {
 					widget.Image{Src: *img, Fit: widget.Cover}.Layout(gtx)

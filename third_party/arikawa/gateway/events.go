@@ -924,6 +924,10 @@ type (
 		Notifications UserNotification `json:"message_notifications"`
 
 		ChannelOverrides []UserChannelOverride `json:"channel_overrides"`
+		// Flags are the server's settings bits, such as OPT_IN_CHANNELS_ON
+		// (1<<14), which lists only the channels opted in. (Added by
+		// Linkcord.)
+		Flags int `json:"flags"`
 	}
 
 	// A UserChannelOverride struct describes a channel settings override for a
@@ -933,6 +937,9 @@ type (
 		MuteConfig    *UserMuteConfig   `json:"mute_config"`
 		Notifications UserNotification  `json:"message_notifications"`
 		ChannelID     discord.ChannelID `json:"channel_id"`
+		// Flags are the channel's settings bits, such as OPT_IN_ENABLED
+		// (1<<12), a channel opted in. (Added by Linkcord.)
+		Flags int `json:"flags"`
 	}
 
 	// UserMuteConfig seems to describe the mute settings. It belongs to the

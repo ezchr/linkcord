@@ -9,20 +9,27 @@ import (
 	"gioui.org/widget/material"
 )
 
-// Colors close to Discord's dark theme.
+// Colors of Discord's Darker theme, as its stylesheet sets them (study,
+// site-pretty/css, .theme-darker): the server list and channels on
+// --background-base-lowest, the chat and members on --background-base-lower,
+// embeds and cards on --embed-background, the message box on
+// --chat-background-default, the user panel on --background-base-low, and
+// its text, muted text, channel names, headings and links.
 var (
 	colorServers  = rgb(0x121214)
+	colorChannels = rgb(0x121214)
 	colorSidebar  = rgb(0x1a1a1e)
-	colorPanel    = rgb(0x161619)
-	colorLink     = rgb(0x00a8fc)
-	colorChat     = rgb(0x202024)
-	colorInput    = rgb(0x2b2b30)
-	colorHover    = rgb(0x29292e)
-	colorSelected = rgb(0x35353c)
-	colorText     = rgb(0xdbdee1)
-	colorMuted    = rgb(0x949ba4)
-	colorChannel  = rgb(0x80848e)
-	colorHeader   = rgb(0xf2f3f5)
+	colorPanel    = rgb(0x202024)
+	colorLink     = rgb(0x4d96ee)
+	colorChat     = rgb(0x1a1a1e)
+	colorCard     = rgb(0x242429)
+	colorInput    = rgb(0x222327)
+	colorHover    = rgb(0x222226)
+	colorSelected = rgb(0x2c2c30)
+	colorText     = rgb(0xefeff1)
+	colorMuted    = rgb(0x96979e)
+	colorChannel  = rgb(0x81828a)
+	colorHeader   = rgb(0xfbfbfb)
 	colorAccent   = rgb(0x5865f2)
 	colorGreen    = rgb(0x23a55a)
 	// colorGreenButton is the green of filled buttons, such as Add Friend.
@@ -81,7 +88,7 @@ var koreanFonts = []string{"malgun.ttf", "gulim.ttc"}
 
 // scriptFonts are for the scripts Segoe UI lacks, each loaded once its
 // text is shown: the first of each group that Windows has.
-var scriptFonts = map[uint32][]string{
+var scriptFonts = map[uint64][]string{
 	needIndic:    {"Nirmala.ttc", "Nirmala.ttf", "mangal.ttf"},
 	needThai:     {"LeelawUI.ttf", "leelawad.ttf", "tahoma.ttf"},
 	needMyanmar:  {"mmrtext.ttf"},

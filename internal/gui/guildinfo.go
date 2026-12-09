@@ -20,6 +20,8 @@ import (
 
 var (
 	iconEvents = mustIcon(icons.ActionEvent)
+	// iconChannelsRoles is Channels & Roles'.
+	iconChannelsRoles = mustIcon(icons.ActionList)
 	iconBoost  = mustIcon(icons.ActionLoyalty)
 )
 
@@ -58,10 +60,14 @@ const (
 	popupNone infoPopup = iota
 	popupEvents
 	popupBoosts
+	// popupChannels is Browse Channels, of Channels & Roles.
+	popupChannels
 )
 
 // guildInfo is the boost goal and the events of the selected server.
 type guildInfo struct {
+	// browse is Browse Channels.
+	browse browseChannels
 	events  map[discord.GuildID][]discord.GuildScheduledEvent
 	loading map[discord.GuildID]bool
 	popup   infoPopup
@@ -118,11 +124,15 @@ func upcomingEvents(evs []discord.GuildScheduledEvent) []discord.GuildScheduledE
 
 // guildInfoRows returns the rows at the top of a server's channels.
 func (c *chatView) guildInfoRows() []channelRow {
-	return []channelRow{
+	rows := []channelRow{
 		{kind: rowGuildInfo, ch: discord.Channel{ID: boostGoalRowID}},
 		{kind: rowGuildInfo, ch: discord.Channel{ID: eventsRowID}, label: "Events"},
-		{kind: rowGuildInfo, ch: discord.Channel{ID: boostsRowID}, label: "Server Boosts"},
 	}
+	// A community server's channels can be picked, as on Discord.
+	if g, err := c.st.Cabinet.Guild(c.selGuild); err == nil && slices.Contains(g.Features, discord.GuildFeature("COMMUNITY")) {
+		rows = append(rows, channelRow{kind: rowGuildInfo, ch: discord.Channel{ID: channelsRolesRowID}, label: "Channels & Roles"})
+	}
+	return append(rows, channelRow{kind: rowGuildInfo, ch: discord.Channel{ID: boostsRowID}, label: "Server Boosts"})
 }
 
 func (c *chatView) openGuildInfo(id discord.ChannelID) {
@@ -130,6 +140,8 @@ func (c *chatView) openGuildInfo(id discord.ChannelID) {
 	if id == eventsRowID {
 		c.guild.popup = popupEvents
 		c.loadEvents(c.selGuild)
+	} else if id == channelsRolesRowID {
+		c.guild.popup = popupChannels
 	} else {
 		c.guild.popup = popupBoosts
 	}
@@ -212,9 +224,12 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 
 	ic := iconEvents
 	count := 0
-	if r.ch.ID == eventsRowID {
+	switch r.ch.ID {
+	case eventsRowID:
 		count = len(c.guild.events[c.selGuild])
-	} else {
+	case channelsRolesRowID:
+		ic = iconChannelsRoles
+	default:
 		ic = iconBoost
 	}
 	children := []layout.FlexChild{}
@@ -294,6 +309,9 @@ func (c *chatView) layoutGuildPopup(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: size}
 	})
 	w := min(gtx.Dp(460), size.X-gtx.Dp(32))
+	if g.popup == popupChannels {
+		w = min(gtx.Dp(640), size.X-gtx.Dp(32))
+	}
 	cgtx := gtx
 	cgtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, size.Y-gtx.Dp(64))}
 	macro := op.Record(gtx.Ops)
@@ -302,6 +320,9 @@ func (c *chatView) layoutGuildPopup(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(unit.Dp(20)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if g.popup == popupEvents {
 				return c.layoutEventsCard(gtx, guild)
+			}
+			if g.popup == popupChannels {
+				return c.layoutBrowseChannels(gtx, guild)
 			}
 			return c.layoutBoostsCard(gtx, guild)
 		})

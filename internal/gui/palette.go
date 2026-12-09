@@ -247,6 +247,8 @@ func derivePalette(samples []colorT) map[string]colorT {
 		"servers":  surface(0.055),
 		"popup":    surface(0.05),
 		"sidebar":  surface(0.08),
+		"channels": surface(0.055),
+		"card":     surface(0.135),
 		"panel":    surface(0.068),
 		"menu":     surface(0.07),
 		"code":     surface(0.07),
@@ -256,7 +258,7 @@ func derivePalette(samples []colorT) map[string]colorT {
 		"selected": surface(0.195),
 	}
 	// Text is checked on every surface it is written on.
-	on := []colorT{p["servers"], p["popup"], p["sidebar"], p["panel"], p["menu"], p["code"], p["chat"], p["input"], p["hover"], p["selected"]}
+	on := []colorT{p["servers"], p["channels"], p["popup"], p["sidebar"], p["panel"], p["menu"], p["code"], p["chat"], p["card"], p["input"], p["hover"], p["selected"]}
 	p["header"] = readable(hsl{main.h, tint * 0.5, 0.95}, on...)
 	p["text"] = readable(hsl{main.h, tint * 0.4, 0.86}, on...)
 	p["muted"] = readable(hsl{main.h, tint * 0.35, 0.64}, on...)

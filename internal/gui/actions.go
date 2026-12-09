@@ -836,7 +836,7 @@ func (c *chatView) layoutReactions(gtx layout.Context, m discord.Message) layout
 			return layout.Inset{Right: unit.Dp(4), Top: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					pointer.CursorPointer.Add(gtx.Ops)
-					bg, border, count := colorSidebar, colorSidebar, colorMuted
+					bg, border, count := colorCard, colorCard, colorMuted
 					if btn.Hovered() {
 						border = colorSelected
 					}

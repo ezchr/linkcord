@@ -27,9 +27,11 @@ type themeGroup struct {
 var themeGroups = []themeGroup{
 	{"BACKGROUNDS", []themeColor{
 		{"servers", "Server List", "The column of servers at the far left.", &colorServers},
-		{"sidebar", "Channels and Members", "The channel list, the member list and the settings' side.", &colorSidebar},
+		{"channels", "Channel List", "The channel list, as dark as the server list on Discord.", &colorChannels},
+		{"sidebar", "Members and Sides", "The member list and the settings' side.", &colorSidebar},
 		{"panel", "User Panel", "Under the channels: your name, the voice buttons and the call box.", &colorPanel},
 		{"chat", "Chat", "Behind the messages, and the settings' pages.", &colorChat},
+		{"card", "Embeds and Cards", "Behind embeds, files, polls and reactions in the chat.", &colorCard},
 		{"input", "Message Box and Fields", "Where you write, and the patches behind buttons and bars.", &colorInput},
 		{"popup", "Profiles and Popups", "Profile cards and windows over the chat.", &colorPopup},
 		{"menu", "Menus", "Right-click menus and dropdowns.", &colorMenu},
@@ -196,6 +198,11 @@ func presetColor(preset, key string) colorT {
 			if v, ok := p.colors[key]; ok {
 				return rgb(v)
 			}
+			// Presets made before the channel list and the cards had
+			// colors of their own give them their sides'.
+			if v, ok := p.colors["sidebar"]; ok && (key == "channels" || key == "card") {
+				return rgb(v)
+			}
 		}
 	}
 	return themeDefaults[key]
@@ -215,7 +222,12 @@ func applyAppearance(a appearanceSettings) {
 	for _, g := range themeGroups {
 		for _, c := range g.colors {
 			*c.v = presetColor(a.Preset, c.key)
-			if hex, ok := a.Colors[c.key]; ok {
+			hex, ok := a.Colors[c.key]
+			if !ok && (c.key == "channels" || c.key == "card") {
+				// A side chosen before these had colors of their own.
+				hex, ok = a.Colors["sidebar"]
+			}
+			if ok {
 				if v, ok := parseHex(hex); ok {
 					*c.v = v
 				}

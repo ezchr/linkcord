@@ -560,7 +560,7 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 								if !m.Author.Bot {
 									return layout.Dimensions{}
 								}
-								return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, botTag(th))
+								return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, botTag(th, m.Author))
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								pg := m.Author.PrimaryGuild
@@ -926,7 +926,7 @@ func (c *chatView) layoutMedia(gtx layout.Context, proxy, original string, w, h 
 			defer clip.UniformRRect(r, gtx.Dp(8)).Push(gtx.Ops).Pop()
 			img := c.u.images.frame(gtx, mediaURL(proxy, original, dw, dh), max(dw, dh))
 			if img == nil {
-				paint.FillShape(gtx.Ops, colorSidebar, clip.Rect(r).Op())
+				paint.FillShape(gtx.Ops, colorCard, clip.Rect(r).Op())
 				return layout.Dimensions{Size: size}
 			}
 			gtx.Constraints = layout.Exact(size)
@@ -993,7 +993,7 @@ func (c *chatView) layoutAttachment(gtx layout.Context, a discord.Attachment) la
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			pointer.CursorPointer.Add(gtx.Ops)
-			bg := colorSidebar
+			bg := colorCard
 			if cl.Hovered() {
 				bg = colorSelected
 			}
@@ -1115,7 +1115,7 @@ func (c *chatView) layoutEmbed(gtx layout.Context, m discord.Message, idx int, e
 	}
 	return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(520))
-		return rounded(gtx, colorSidebar, 4, func(gtx layout.Context) layout.Dimensions {
+		return rounded(gtx, colorCard, 4, func(gtx layout.Context) layout.Dimensions {
 			dims := layout.Inset{Left: unit.Dp(14), Right: unit.Dp(12), Top: unit.Dp(10), Bottom: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				var rows []layout.FlexChild
 				// The small picture sits at the right of the text.
@@ -1370,11 +1370,24 @@ func formatSize(n uint64) string {
 }
 
 // botTag is the chip that marks apps and bots next to their name.
-func botTag(th *material.Theme) layout.Widget {
+func botTag(th *material.Theme, u discord.User) layout.Widget {
+	// A verified app has a check before APP, as on Discord.
+	verified := (u.PublicFlags|u.Flags)&discord.VerifiedBot != 0
 	return func(gtx layout.Context) layout.Dimensions {
 		return rounded(gtx, colorAccent, 3, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4), Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx,
-				bold(label(th, 10, colorHeader, "APP")).Layout)
+			return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4), Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !verified {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Right: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return icon(gtx, iconCheck, 12, colorHeader)
+						})
+					}),
+					layout.Rigid(bold(label(th, 10, colorHeader, "APP")).Layout),
+				)
+			})
 		})
 	}
 }

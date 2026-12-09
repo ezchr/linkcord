@@ -1333,9 +1333,10 @@ func (c *chatView) guildTag(gtx layout.Context, guildID discord.GuildID, badge, 
 // guildTagChip is the look of a server tag.
 func (c *chatView) guildTagChip(gtx layout.Context, guildID discord.GuildID, badge, tag string) layout.Dimensions {
 	th := c.u.th
-	// As Discord's chiplet: 16 high, 4 to each side, the badge 12 and 2
-	// before the tag.
-	return rounded(gtx, colorMenu, 4, func(gtx layout.Context) layout.Dimensions {
+	// As Discord's chiplet: 16 high, 4 to each side, the badge 14 and 2
+	// before the tag, on --background-mod-strong: the gray of its overlays
+	// at 20%, see-through, lighter than what it is over.
+	return rounded(gtx, withAlpha(rgb(0x9a9aa1), 0x33), 4, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return centerIn(gtx, 16, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -1345,7 +1346,7 @@ func (c *chatView) guildTagChip(gtx layout.Context, guildID discord.GuildID, bad
 						}
 						url := "https://cdn.discordapp.com/guild-tag-badges/" + guildID.String() + "/" + badge + ".png"
 						return layout.Inset{Right: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return c.u.picture(gtx, url, 12, colorMenu, "", 0)
+							return c.u.picture(gtx, url, 14, colorT{}, "", 0)
 						})
 					}),
 					layout.Rigid(bold(label(th, 12, colorHeader, tag)).Layout),

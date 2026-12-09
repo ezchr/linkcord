@@ -52,7 +52,7 @@ func (u *ui) startDemo() {
 	}}, false)
 
 	// A server with the decorated names that many servers use.
-	guild := discord.Guild{ID: discord.GuildID(id(100)), Name: "Demo Server", OwnerID: me.ID, NitroBoost: discord.NitroLevel2, NitroBoosters: 9}
+	guild := discord.Guild{ID: discord.GuildID(id(100)), Name: "Demo Server", OwnerID: me.ID, NitroBoost: discord.NitroLevel2, NitroBoosters: 9, Features: []discord.GuildFeature{"COMMUNITY"}}
 	cab.GuildSet(&guild, false)
 	roles := []discord.Role{
 		{ID: discord.RoleID(id(101)), Name: "Moderators", Color: 0x2ecc71, Position: 3, Hoist: true, Permissions: discord.PermissionAdministrator},

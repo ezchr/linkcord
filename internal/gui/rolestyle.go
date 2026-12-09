@@ -19,6 +19,9 @@ type roleLook struct {
 	iconRole      discord.RoleID
 	icon          discord.Hash
 	emoji         string
+	// server is a name shown in a server, where Discord draws a display
+	// name's font only, not its colors and effect.
+	server bool
 }
 
 // hasIcon reports whether a role gives the name an icon.
@@ -93,6 +96,7 @@ func (c *chatView) memberRoleLook(guildID discord.GuildID, userID discord.UserID
 	if !guildID.IsValid() {
 		return look
 	}
+	look.server = true
 	m, err := c.st.Cabinet.Member(guildID, userID)
 	if err != nil {
 		return look

@@ -242,7 +242,7 @@ func (c *chatView) layoutAudioChip(gtx layout.Context, f *pendingFile) layout.Di
 	}
 	gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return rounded(gtx, colorSidebar, 6, func(gtx layout.Context) layout.Dimensions {
+	return rounded(gtx, colorCard, 6, func(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			playIc := iconPlay
 			if f.audio != nil && !f.audio.playing.IsZero() {

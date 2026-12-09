@@ -183,7 +183,7 @@ func (c *chatView) layoutInvite(gtx layout.Context, code string) layout.Dimensio
 	return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(432))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return rounded(gtx, colorSidebar, 8, func(gtx layout.Context) layout.Dimensions {
+		return rounded(gtx, colorCard, 8, func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(unit.Dp(16)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(bold(label(th, 12, colorMuted, heading)).Layout),

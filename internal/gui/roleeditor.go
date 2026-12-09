@@ -815,7 +815,7 @@ func (c *chatView) roleMemberRows(inRole []discord.Member, editable bool) []layo
 						if !m.User.Bot {
 							return layout.Dimensions{}
 						}
-						return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, botTag(th))
+						return layout.Inset{Left: unit.Dp(6)}.Layout(gtx, botTag(th, m.User))
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						dims := layout.Inset{Left: unit.Dp(6)}.Layout(gtx, oneLine(label(th, 13, colorMuted, m.User.Username)).Layout)

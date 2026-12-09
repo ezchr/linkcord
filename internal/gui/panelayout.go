@@ -437,7 +437,7 @@ func (c *chatView) layoutColumns(gtx layout.Context) {
 		c.layoutGuilds(gtx)
 		return layout.Dimensions{Size: size}
 	})
-	layoutPane(gtx, r.channels, c.paneFill(colorSidebar, paneAlphaSidebar), c.layoutChannels)
+	layoutPane(gtx, r.channels, c.paneFill(colorChannels, paneAlphaSidebar), c.layoutChannels)
 	if c.panelReserve > 0 {
 		t := op.Offset(card.Min).Push(gtx.Ops)
 		cardCall.Add(gtx.Ops)

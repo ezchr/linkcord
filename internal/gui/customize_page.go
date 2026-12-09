@@ -430,7 +430,7 @@ func (c *chatView) layoutLayoutDiagram(gtx layout.Context) layout.Dimensions {
 		paint.FillShape(gtx.Ops, col, clip.Rect(rect).Op())
 	}
 	fill(r.servers, colorServers, paneAlphaServers)
-	fill(r.channels, colorSidebar, paneAlphaSidebar)
+	fill(r.channels, colorChannels, paneAlphaSidebar)
 	fill(r.chat, colorChat, paneAlphaChat)
 	fill(r.side, colorSidebar, paneAlphaSidebar)
 
