@@ -19,6 +19,8 @@ import (
 // appSettings are how Linkcord looks and behaves, kept in app.json beside
 // the log.
 type appSettings struct {
+	// EmojiUse counts each emoji picked, for the picker's Frequently Used.
+	EmojiUse map[string]emojiUse `json:"emoji_use,omitempty"`
 	// Zoom is how big the whole interface is, 1 as designed; 0 is 1.
 	Zoom float32 `json:"zoom,omitempty"`
 	// ChatText is how big the text of the chat is, in pixels at 100%; 0 is

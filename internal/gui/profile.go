@@ -122,6 +122,15 @@ type profileView struct {
 	user    discord.User
 	guildID discord.GuildID
 	self    bool
+	// The actions of the user's own card, as Discord's.
+	editBtn, switchBtn widget.Clickable
+	// panel is the user's own card opened from the user panel: small, with
+	// their actions in place of the full profile's sections.
+	panel bool
+	// tab is the full profile's tab beside the card, and tabs their clicks.
+	tab     int
+	tabs    [3]widget.Clickable
+	tabList widget.List
 
 	data    *profileData
 	loading bool
@@ -182,6 +191,9 @@ func (c *chatView) openProfile(user discord.User, guildID discord.GuildID) {
 	p.scroll.Axis = layout.Vertical
 	// Others' profiles open small, by where they were clicked, as on
 	// Discord; the user's own opens by the user panel.
+	// The user's own, from the user panel, is Discord's small card with
+	// their actions.
+	p.panel = p.self
 	if !p.self {
 		p.popout = true
 		p.anchor = c.pointerAt
@@ -290,6 +302,15 @@ func (c *chatView) updateProfile(gtx layout.Context) {
 	}
 	if p.statusBtn.Clicked(gtx) {
 		p.statusMenu = !p.statusMenu
+	}
+	if p.editBtn.Clicked(gtx) {
+		c.profile = nil
+		c.openSettings()
+		c.showSettingsPage(pageProfiles)
+		return
+	}
+	if p.switchBtn.Clicked(gtx) {
+		c.openSwitchAccount()
 	}
 	if p.self && p.performanceBtn.Clicked(gtx) {
 		p.performanceError = ""
@@ -429,8 +450,13 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 	})
 
 	margin := gtx.Dp(12)
+	if p.full() {
+		c.layoutFullProfile(gtx, p, size)
+		return layout.Dimensions{Size: size}
+	}
 	cardW := min(gtx.Dp(340), size.X-2*margin)
-	if p.popout {
+	// The small card, and the user's own, are Discord's 300 wide.
+	if p.popout || p.panel {
 		cardW = min(gtx.Dp(300), size.X-2*margin)
 	}
 	bottom := size.Y - margin
@@ -796,7 +822,7 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 	}
 
 	// Friends and servers in common, which open their lists.
-	if d := p.data; d != nil && !p.self {
+	if d := p.data; d != nil && !p.self && !p.full() {
 		if mutual := c.layoutMutuals(p, d); mutual != nil {
 			children = append(children, layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout), section(mutual))
 		}
@@ -825,10 +851,21 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 		)
 	}
 
+	// The user's own card has their actions in place of the rest, as
+	// Discord's.
+	if p.panel {
+		children = append(children,
+			layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+			section(func(gtx layout.Context) layout.Dimensions { return c.layoutSelfActions(gtx, p) }),
+		)
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	}
 	// The accounts linked, and the games of the profile's widgets, in the
 	// full profile only, as on Discord.
 	if d := p.data; d != nil && !p.popout {
-		if len(d.ConnectedAccounts) > 0 {
+		// In the full profile they come after Member Since and the
+		// roles, as Discord's.
+		if len(d.ConnectedAccounts) > 0 && !p.full() {
 			children = append(children,
 				layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 				section(func(gtx layout.Context) layout.Dimensions { return c.layoutConnections(gtx, p, d.ConnectedAccounts) }),
@@ -842,8 +879,9 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 		}
 	}
 
-	// Activities other than the custom status.
-	if presence != nil {
+	// Activities other than the custom status; in the full profile they are
+	// the Activity tab's, beside the card.
+	if presence != nil && !p.full() {
 		for _, a := range latestActivities(presence.Activities) {
 			if a.Type == discord.CustomActivity {
 				continue
@@ -856,7 +894,7 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 	}
 
 	// The voice channel they are in, as Discord shows it.
-	if card := c.layoutVoiceCard(p, user.ID); card != nil {
+	if card := c.layoutVoiceCard(p, user.ID); card != nil && !p.full() {
 		children = append(children,
 			layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 			section(card),
@@ -871,7 +909,7 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 				return layout.Dimensions{}
 			}
 			rows := []layout.FlexChild{
-				layout.Rigid(bold(label(th, 12, colorText, "Member since")).Layout),
+				layout.Rigid(bold(label(th, 12, colorText, "Member Since")).Layout),
 				layout.Rigid(label(th, 13, colorText, formatDate(user.CreatedAt())).Layout),
 			}
 			if d := p.data; d != nil && d.GuildMember != nil && d.GuildMember.JoinedAt.IsValid() {
@@ -919,6 +957,13 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 				section(func(gtx layout.Context) layout.Dimensions { return c.layoutRoles(gtx, p.guildID, m.RoleIDs) }),
 			)
 		}
+	}
+
+	if d := p.data; d != nil && p.full() && len(d.ConnectedAccounts) > 0 {
+		children = append(children,
+			layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+			section(func(gtx layout.Context) layout.Dimensions { return c.layoutConnections(gtx, p, d.ConnectedAccounts) }),
+		)
 	}
 
 	// Actions.
@@ -1612,4 +1657,237 @@ func (c *chatView) openAvatar(user discord.User, guildID discord.GuildID) {
 	}
 	thumb := c.authorAvatarURL(guildID, user)
 	c.openViewer("", url+"?size=1024", 1024, 1024, url+"?size=1024", thumb, 128)
+}
+
+// layoutSelfActions are the actions of the user's own card, as Discord's:
+// editing the profile and the status, then switching accounts and the ID,
+// each group on a darker card of its own.
+func (c *chatView) layoutSelfActions(gtx layout.Context, p *profileView) layout.Dimensions {
+	th := c.u.th
+	status := c.status(discord.NullGuildID, c.me.ID)
+	item := func(click *widget.Clickable, lead layout.Widget, txt string, chevron bool) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return rowItem(gtx, click, func(gtx layout.Context, hovered bool) layout.Dimensions {
+				return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							gtx.Constraints.Min.X = gtx.Dp(20)
+							return layout.Center.Layout(gtx, lead)
+						}),
+						layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
+						layout.Flexed(1, label(th, 15, colorText, txt).Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if !chevron {
+								return layout.Dimensions{}
+							}
+							return icon(gtx, iconChevron, 18, colorMuted)
+						}),
+					)
+				})
+			}, click == &p.statusBtn && p.statusMenu)
+		})
+	}
+	line := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		h := max(gtx.Dp(1), 1)
+		paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.Rect{Min: image.Pt(gtx.Dp(8), 0), Max: image.Pt(gtx.Constraints.Max.X-gtx.Dp(8), h)}.Op())
+		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
+	})
+	group := func(rows ...layout.FlexChild) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return rounded(gtx, withAlpha(rgb(0x000000), 0x40), 8, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.UniformInset(unit.Dp(4)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+				})
+			})
+		})
+	}
+	copyTxt := "Copy User ID"
+	if p.copied {
+		copyTxt = "ID copied!"
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		group(
+			item(&p.editBtn, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconEdit, 18, colorMuted) }, "Edit Profile", false),
+			line,
+			item(&p.statusBtn, func(gtx layout.Context) layout.Dimensions { return dot(gtx, statusColor(status), 10) }, statusName(status), true),
+		),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+		group(
+			item(&p.switchBtn, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconSwitchAccount, 18, colorMuted) }, "Switch Accounts", true),
+			line,
+			item(&p.copyID, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconCopy, 18, colorMuted) }, copyTxt, false),
+		),
+	)
+}
+
+// full reports whether p is the full profile, in the middle of the window.
+func (p *profileView) full() bool { return !p.popout && !p.panel }
+
+// layoutFullProfile is the full profile as Discord's: a window with the
+// card on its left and, on its right, tabs of what they do, the friends and
+// the servers in common.
+func (c *chatView) layoutFullProfile(gtx layout.Context, p *profileView, size image.Point) {
+	th := c.u.th
+	margin := gtx.Dp(24)
+	w := min(gtx.Dp(890), size.X-2*margin)
+	h := min(gtx.Dp(760), size.Y-2*margin)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	p.tabList.Axis = layout.Vertical
+	for i := range p.tabs {
+		if p.tabs[i].Clicked(gtx) {
+			p.tab = i
+			p.tabList.Position = layout.Position{}
+		}
+	}
+	defer op.Offset(image.Pt((size.X-w)/2, (size.Y-h)/2)).Push(gtx.Ops).Pop()
+	box := image.Rectangle{Max: image.Pt(w, h)}
+	paint.FillShape(gtx.Ops, colorPopup, clip.UniformRRect(box, gtx.Dp(12)).Op(gtx.Ops))
+	solid(gtx, &p.tab, layout.Dimensions{Size: box.Max})
+	pad := gtx.Dp(12)
+	cardW := min(gtx.Dp(400), w/2)
+	cgtx := gtx
+	cgtx.Constraints = layout.Exact(image.Pt(cardW, h-2*pad))
+	t := op.Offset(image.Pt(pad, pad)).Push(gtx.Ops)
+	c.layoutCard(cgtx, p)
+	t.Pop()
+
+	// The tabs, and what the one picked shows.
+	d := p.data
+	friends, guilds := 0, 0
+	if d != nil {
+		friends, guilds = max(d.MutualFriendsCount, len(d.MutualFriends)), len(d.MutualGuilds)
+	}
+	names := []string{"Activity", fmt.Sprintf("%d Mutual Friend%s", friends, plural(friends)), fmt.Sprintf("%d Mutual Server%s", guilds, plural(guilds))}
+	if p.self {
+		names = names[:1]
+		p.tab = 0
+	}
+	x := pad + cardW + gtx.Dp(24)
+	rw := w - x - gtx.Dp(24)
+	if rw <= 0 {
+		return
+	}
+	rgtx := gtx
+	rgtx.Constraints = layout.Exact(image.Pt(rw, h-gtx.Dp(24)))
+	t = op.Offset(image.Pt(x, gtx.Dp(24))).Push(gtx.Ops)
+	defer t.Pop()
+	var tabs []layout.FlexChild
+	for i, name := range names {
+		i, name := i, name
+		tabs = append(tabs, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Right: unit.Dp(24)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return p.tabs[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					pointer.CursorPointer.Add(gtx.Ops)
+					col := colorMuted
+					if p.tab == i || p.tabs[i].Hovered() {
+						col = colorHeader
+					}
+					d := layout.Inset{Bottom: unit.Dp(10)}.Layout(gtx, bold(label(th, 15, col, name)).Layout)
+					if p.tab == i {
+						paint.FillShape(gtx.Ops, colorHeader, clip.Rect{Min: image.Pt(0, d.Size.Y-gtx.Dp(2)), Max: d.Size}.Op())
+					}
+					return d
+				})
+			})
+		}))
+	}
+	var body layout.Widget
+	switch p.tab {
+	case 1:
+		body = c.fullProfileList(p, true)
+	case 2:
+		body = c.fullProfileList(p, false)
+	default:
+		body = c.fullProfileActivity(p)
+	}
+	layout.Flex{Axis: layout.Vertical}.Layout(rgtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return layout.Flex{}.Layout(gtx, tabs...) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, max(gtx.Dp(1), 1))}.Op())
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(16))}
+		}),
+		layout.Flexed(1, body),
+	)
+}
+
+// fullProfileActivity is the Activity tab: what they play, listen to and
+// stream, and the voice channel they are in.
+func (c *chatView) fullProfileActivity(p *profileView) layout.Widget {
+	th := c.u.th
+	return func(gtx layout.Context) layout.Dimensions {
+		var rows []layout.FlexChild
+		if presence := c.presence(p.guildID, p.user.ID); presence != nil {
+			for _, a := range latestActivities(presence.Activities) {
+				if a.Type == discord.CustomActivity {
+					continue
+				}
+				a := a
+				rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Bottom: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return c.layoutActivity(gtx, a, p.user.ID) })
+				}))
+			}
+		}
+		if card := c.layoutVoiceCard(p, p.user.ID); card != nil {
+			rows = append(rows, layout.Rigid(card))
+		}
+		if len(rows) == 0 {
+			return label(th, 14, colorMuted, "Nothing to show right now.").Layout(gtx)
+		}
+		return listLayout(gtx, th, &p.tabList, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows[i])
+		})
+	}
+}
+
+// fullProfileList is the tab of the friends, or the servers, in common.
+func (c *chatView) fullProfileList(p *profileView, friends bool) layout.Widget {
+	th := c.u.th
+	return func(gtx layout.Context) layout.Dimensions {
+		d := p.data
+		if d == nil {
+			return label(th, 14, colorMuted, "Loading…").Layout(gtx)
+		}
+		if p.mutualClicks == nil {
+			p.mutualClicks = map[discord.Snowflake]*widget.Clickable{}
+		}
+		type entry struct {
+			key  discord.Snowflake
+			pic  string
+			name string
+			rad  int
+		}
+		var list []entry
+		if friends {
+			for _, u := range d.MutualFriends {
+				list = append(list, entry{discord.Snowflake(u.ID), cdnSize(u.AvatarURLWithType(discord.PNGImage)), u.DisplayOrUsername(), -1})
+			}
+		} else {
+			for _, mg := range d.MutualGuilds {
+				if g, err := c.st.Cabinet.Guild(mg.ID); err == nil {
+					list = append(list, entry{discord.Snowflake(mg.ID), cdnSize(g.IconURLWithType(discord.PNGImage)), g.Name, gtx.Dp(12)})
+				}
+			}
+		}
+		if len(list) == 0 {
+			return label(th, 14, colorMuted, "None in common.").Layout(gtx)
+		}
+		return listLayout(gtx, th, &p.tabList, len(list), func(gtx layout.Context, i int) layout.Dimensions {
+			e := list[i]
+			click := clickOf(p.mutualClicks, e.key)
+			return rowItem(gtx, click, func(gtx layout.Context, hovered bool) layout.Dimensions {
+				return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return c.u.picture(gtx, e.pic, 40, colorFor(uint64(e.key)), e.name, e.rad)
+						}),
+						layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
+						layout.Flexed(1, oneLine(bold(label(th, 16, colorHeader, e.name))).Layout),
+					)
+				})
+			}, false)
+		})
+	}
 }

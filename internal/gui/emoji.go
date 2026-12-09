@@ -227,7 +227,11 @@ func (c *chatView) emojiSections(p *emojiPicker) []emojiSection {
 			if e.Animated {
 				markup = "<a:" + e.Name + ":" + e.ID.String() + ">"
 			}
+			// Animated ones move in the picker, as on Discord.
 			url := "https://cdn.discordapp.com/emojis/" + e.ID.String() + ".png?size=48"
+			if e.Animated {
+				url = "https://cdn.discordapp.com/emojis/" + e.ID.String() + ".gif?size=48"
+			}
 			cl := p.cell(markup, markup+" ", ":"+e.Name+":", url)
 			cl.locked = locked || (e.Animated && c.me.Nitro == discord.NoUserNitro)
 			cl.lockNote = "Nitro is needed to use this here"
@@ -242,6 +246,13 @@ func (c *chatView) emojiSections(p *emojiPicker) []emojiSection {
 				sec.title, sec.icon = g.Name, cdnSize(g.IconURLWithType(discord.PNGImage))
 			}
 			out = append(out, sec)
+		}
+	}
+	// The emoji picked most come first, as Discord's Frequently Used, while
+	// nothing is searched.
+	if q == "" {
+		if cells := c.frequentEmoji(p); len(cells) > 0 {
+			out = append([]emojiSection{{title: "Frequently Used", cells: cells, emoji: "🕒"}}, out...)
 		}
 	}
 	for _, cat := range emojiCategories {

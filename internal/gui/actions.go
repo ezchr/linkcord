@@ -185,6 +185,9 @@ func (c *chatView) showNotice(txt string) {
 // layoutWithActions lays out a message with what goes over it: a highlight
 // and the toolbar while the pointer is over it.
 func (c *chatView) layoutWithActions(gtx layout.Context, m discord.Message, w layout.Widget) layout.Dimensions {
+	if c.hiddenMsgs[m.ID] {
+		return layout.Dimensions{}
+	}
 	a := &c.act
 	tags := c.hoverTagsFor(m.ID)
 	for {
@@ -264,10 +267,11 @@ func (c *chatView) layoutWithActions(gtx layout.Context, m discord.Message, w la
 		paint.FillShape(gtx.Ops, tint(colorMentioned, 0.08), clip.Rect{Max: dims.Size}.Op())
 		paint.FillShape(gtx.Ops, tint(colorMentioned, 0.6), clip.Rect{Max: image.Pt(gtx.Dp(2), dims.Size.Y)}.Op())
 	}
-	if a.editing == m.ID {
-		// The message being edited stands out a little; under the pointer
-		// a message is not lit, as on Discord: it shows its time instead.
-		paint.FillShape(gtx.Ops, mixSRGB(colorChat, colorText, 0.04), clip.Rect{Max: dims.Size}.Op())
+	if a.editing == m.ID || over && !selecting {
+		// The message being edited, and the one under the pointer, stand
+		// out a little: without it, which one a click acts on was hard to
+		// tell.
+		paint.FillShape(gtx.Ops, tint(colorText, 0.04), clip.Rect{Max: dims.Size}.Op())
 	}
 	if c.flashing(m.ID) {
 		paint.FillShape(gtx.Ops, withAlpha(colorAccent, 0x30), clip.Rect{Max: dims.Size}.Op())
@@ -648,6 +652,16 @@ func isEphemeral(m discord.Message) bool {
 }
 
 // dismissMessage removes a message that only this user sees.
+// hideMessage takes someone else's message off this screen only, for as
+// long as Linkcord runs; Discord and everyone else still have it.
+func (c *chatView) hideMessage(id discord.MessageID) {
+	if c.hiddenMsgs == nil {
+		c.hiddenMsgs = make(map[discord.MessageID]bool)
+	}
+	c.hiddenMsgs[id] = true
+	c.u.win.Invalidate()
+}
+
 func (c *chatView) dismissMessage(id discord.MessageID) {
 	c.messages = slices.DeleteFunc(c.messages, func(m discord.Message) bool { return m.ID == id })
 }

@@ -142,6 +142,8 @@ type chatView struct {
 	// stream whose card shows while its streamer is hovered.
 	previews map[string]*streamPreview
 	live     liveHover
+	// hiddenMsgs are others' messages deleted for this screen only.
+	hiddenMsgs map[discord.MessageID]bool
 	// textView is the text file open to read, if any.
 	textView *textViewer
 	// cmdIndexes are the slash commands of each server and conversation.
@@ -348,6 +350,8 @@ type chatView struct {
 	// The profile card, if open, and the profiles already loaded.
 	profile   *profileView
 	profiles  map[profileKey]*profileData
+	// pedit is the Profiles page's avatar, banner, colors and name style.
+	pedit profileEdit
 	selfClick widget.Clickable
 	// userClicks open the profile of the member clicked in the member list,
 	// and msgClicks of the author clicked in the messages.

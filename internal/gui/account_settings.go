@@ -453,6 +453,10 @@ func (c *chatView) profileRows() []layout.Widget {
 	)
 	rows := append([]layout.Widget{c.layoutProfileTabs}, c.accountNote()...)
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+		c.updateProfileEdit(gtx)
+		return layout.Dimensions{}
+	})
+	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 		wide := gtx.Constraints.Max.X >= gtx.Dp(620)
 		if !wide {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -470,6 +474,8 @@ func (c *chatView) profileRows() []layout.Widget {
 			}),
 		)
 	})
+	// The avatar, banner, profile colors and name style, each saved apart.
+	rows = append(rows, c.profileEditRows()...)
 	// The bar that saves, while something changed, as in Discord.
 	if f != a.orig || a.saveErr != "" || a.saveInfo != "" {
 		rows = append(rows, saveBar(th, f != a.orig, a.saving, a.saveErr, a.saveInfo, &a.reset, &a.save))

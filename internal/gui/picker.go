@@ -188,6 +188,7 @@ func (c *chatView) emojiBody(gtx layout.Context, p *emojiPicker) (layout.Widget,
 	for _, r := range rows {
 		for _, cl := range r.cells {
 			if cl.click.Clicked(gtx) && !cl.locked {
+				c.noteEmojiUse(cl)
 				if p.reactAll {
 					e := emojiOfCell(cl)
 					c.u.post(func() { c.bulkReact(e) })
@@ -638,7 +639,11 @@ func (c *chatView) preloadPicker(gtx layout.Context) {
 	for _, gid := range c.guildOrder {
 		emojis, _ := c.st.Cabinet.Emojis(gid)
 		for _, e := range emojis {
-			urls = append(urls, "e"+"https://cdn.discordapp.com/emojis/"+e.ID.String()+".png?size=48")
+			ext := ".png"
+			if e.Animated {
+				ext = ".gif"
+			}
+			urls = append(urls, "e"+"https://cdn.discordapp.com/emojis/"+e.ID.String()+ext+"?size=48")
 		}
 		for _, s := range sp.byGuild[gid] {
 			if raw := stickerMediaURL(s); raw != "" {

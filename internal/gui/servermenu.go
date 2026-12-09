@@ -46,6 +46,8 @@ const (
 // guildMenu is the menu that opens from the server's name, over its
 // channels, as Discord's.
 type guildMenu struct {
+	// headerH is how high the server's header was drawn, with its banner.
+	headerH int
 	btn widget.Clickable
 	// invite is the header's button that copies an invite, as Discord's.
 	invite  widget.Clickable
@@ -74,7 +76,7 @@ func (c *chatView) layoutGuildHeader(gtx layout.Context, title string) layout.Di
 			c.closeMenu()
 			gm.open = false
 		} else {
-			c.openGuildMenu(c.selGuild, c.cols.channels.Min.Add(image.Pt(gtx.Dp(8), gtx.Dp(52))))
+			c.openGuildMenu(c.selGuild, c.cols.channels.Min.Add(image.Pt(gtx.Dp(8), max(gm.headerH, gtx.Dp(48))+gtx.Dp(4))))
 		}
 	}
 	if gm.invite.Clicked(gtx) {
@@ -83,17 +85,36 @@ func (c *chatView) layoutGuildHeader(gtx layout.Context, title string) layout.Di
 		}
 	}
 	height := gtx.Dp(48)
+	// A server with a banner shows it at the top, the name over it, as on
+	// Discord: 16:9 of the column's width.
+	banner := ""
+	if g, err := c.st.Cabinet.Guild(c.selGuild); err == nil && g.Banner != "" {
+		banner = g.BannerURLWithType(discord.WebPImage) + "?size=480"
+		height = max(gtx.Constraints.Max.X*9/16, height)
+	}
+	gm.headerH = height
 	size := image.Pt(gtx.Constraints.Max.X, height)
 	gtx.Constraints = layout.Exact(size)
 	dims := gm.btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
+		if banner != "" {
+			if img := c.u.images.frame(gtx, banner, size.X); img != nil {
+				igtx := gtx
+				igtx.Constraints = layout.Exact(size)
+				widget.Image{Src: *img, Fit: widget.Cover, Position: layout.Center}.Layout(igtx)
+			}
+			// Dark behind the name, for it to read over any picture.
+			paint.FillShape(gtx.Ops, withAlpha(rgb(0x000000), 0x70), clip.Rect{Max: image.Pt(size.X, gtx.Dp(48))}.Op())
+		}
 		if gm.btn.Hovered() || gm.open {
-			paint.FillShape(gtx.Ops, colorHover, clip.Rect{Max: size}.Op())
+			paint.FillShape(gtx.Ops, withAlpha(colorHover, 0x80), clip.Rect{Max: size}.Op())
 		}
 		// A thin line under it, as Discord's.
 		paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Min: image.Pt(0, height-1), Max: size}.Op())
 		// As Discord's: the name with its arrow right after it.
-		layout.Inset{Left: unit.Dp(16), Right: unit.Dp(48)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		ngtx := gtx
+		ngtx.Constraints = layout.Exact(image.Pt(size.X, gtx.Dp(48)))
+		layout.Inset{Left: unit.Dp(16), Right: unit.Dp(48)}.Layout(ngtx, func(gtx layout.Context) layout.Dimensions {
 			return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -116,7 +137,7 @@ func (c *chatView) layoutGuildHeader(gtx layout.Context, title string) layout.Di
 	// The invite at the right, over the header's click.
 	if _, ok := c.inviteChannel(c.selGuild); ok {
 		b := gtx.Dp(32)
-		t := op.Offset(image.Pt(size.X-b-gtx.Dp(8), (height-b)/2)).Push(gtx.Ops)
+		t := op.Offset(image.Pt(size.X-b-gtx.Dp(8), (gtx.Dp(48)-b)/2)).Push(gtx.Ops)
 		svgButton(gtx, &gm.invite, dcIconInvitePeople, colorMuted, colorHeader)
 		t.Pop()
 	}

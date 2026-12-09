@@ -109,16 +109,24 @@ func (u *ui) popoutLoop(w *app.Window) {
 func (u *ui) layoutPopout(gtx layout.Context) {
 	fillMax(gtx, colorChat)
 	c := u.chat
-	if c == nil || u.screen != screenChat || !c.call.open {
-		// The call was closed: so is its window.
+	// The pop-out is the call's whatever the main window shows: opening the
+	// voice channel's chat there closed the call's view, and with it this
+	// window, from inside its own frame, which hung both windows. It closes
+	// once the call is left.
+	if c == nil || u.screen != screenChat || !c.call.channel.IsValid() || (!c.call.open && !u.voiceStatus().Joined) {
 		if !u.popout.closing {
 			u.popout.closing = true
-			u.popout.win.Perform(system.ActionClose)
+			go u.popout.win.Perform(system.ActionClose)
 		}
 		return
 	}
 	u.popout.drawing = true
-	defer func() { u.popout.drawing = false }()
+	open := c.call.open
+	c.call.open = true
+	defer func() {
+		u.popout.drawing = false
+		c.call.open = open
+	}()
 	c.trackPointer(gtx)
 	c.layoutCall(gtx)
 	if u.popout.overlay {

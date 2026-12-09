@@ -667,7 +667,7 @@ var spanish = map[string]string{
 	"Marked as possible spam · ": "Marcado como posible spam · ",
 	"May": "may",
 	"Medium": "Media",
-	"Member since": "Miembro desde",
+	"Member Since": "Miembro desde",
 	"Members": "Miembros",
 	"Members must agree to the rules before they can talk or interact in the server.": "Los miembros deben aceptar las reglas antes de hablar o interactuar en el servidor.",
 	"Members of the server must meet the following criteria before they can send messages in text channels or start a direct message conversation.": "Los miembros del servidor deben cumplir estos requisitos antes de enviar mensajes en canales de texto o iniciar un mensaje directo.",

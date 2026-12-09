@@ -247,6 +247,9 @@ func (c *chatView) openMessageMenu(m discord.Message) {
 	}
 	if c.canDelete(m) || gone {
 		group(menuItem{text: "Delete Message", col: colorRed, lead: dcMenuIcon(dcIconChanDelete, colorRed), act: func() { c.askDelete(m, false) }})
+	} else if !isEphemeral(m) {
+		// Someone else's: gone from this screen only, until Linkcord closes.
+		group(menuItem{text: "Delete for Me", col: colorRed, lead: dcMenuIcon(dcIconChanDelete, colorRed), act: func() { c.hideMessage(m.ID) }})
 	}
 	if len(items) == 0 {
 		return

@@ -444,6 +444,11 @@ func Sources(self uintptr, thumbW int) []Source {
 		title := windows.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&s.title[0])), len(s.title)))
 		out = append(out, Source{Kind: Window, Window: uintptr(s.hwnd), W: int(s.w), H: int(s.h), Title: title})
 	}
+	// No pictures asked for, none taken: a width of 0 made pictures of no
+	// pixels, which crashed, and capturing each source is slow anyway.
+	if thumbW <= 0 {
+		return out
+	}
 	for i := range out {
 		out[i].Thumb = thumbnail(out[i], thumbW)
 	}
