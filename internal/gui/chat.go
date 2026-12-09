@@ -357,6 +357,7 @@ type chatView struct {
 	// pedit is the Profiles page's avatar, banner, colors and name style.
 	pedit profileEdit
 	selfClick widget.Clickable
+	gameBar   gameBar
 	// userClicks open the profile of the member clicked in the member list,
 	// and msgClicks of the author clicked in the messages.
 	userClicks map[discord.UserID]*widget.Clickable
@@ -2329,6 +2330,7 @@ func (c *chatView) layoutUserPanel(gtx layout.Context) layout.Dimensions {
 	th := c.u.th
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(c.u.layoutVoicePanel),
+		layout.Rigid(c.layoutGameBar),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			// Floating, the panel is 56 high, as the box to write beside it.
 			h := gtx.Dp(52)

@@ -394,6 +394,8 @@ func (u *ui) startDemo() {
 	u.chat.deleted.record(deleted)
 	u.chat.threads.demoArchived = []discord.Channel{old}
 	u.chat.forum.demoFirst = posts
+	// A game being played, shown above the user panel.
+	u.chat.games = []playing{{game: &knownGame{ID: "demo-minecraft", Name: "Minecraft"}, since: time.Now()}}
 
 	// Friends in each state, and a message request from a stranger.
 	rel := func(user discord.User, t discord.RelationshipType) discord.Relationship {
