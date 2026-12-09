@@ -18,6 +18,7 @@ import (
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
+	"github.com/ayn2op/arikawa/v3/utils/httputil"
 	"github.com/ayn2op/ningen/v3"
 )
 
@@ -53,11 +54,12 @@ type forumState struct {
 	// for again.
 	firstBy map[discord.ChannelID]map[discord.ChannelID]discord.Message
 	// searching counts the searches of the open forum not answered yet;
-	// asked are the posts whose first message was asked for on its own,
-	// as the searches give the 25 latest posts only, and askedN how many
-	// of those requests are on their way.
+	// asked are the posts whose preview was asked for apart, as the
+	// searches give the 25 latest posts only, queue those waiting for it,
+	// and askedN the batches of them on their way.
 	searching int
 	asked     map[discord.ChannelID]bool
+	queue     []discord.ChannelID
 	askedN    int
 	// pos is where each forum's list was scrolled to, so that coming back
 	// from a post shows the list where it was left.
@@ -245,7 +247,7 @@ func (c *chatView) noteFirstMessages(forum discord.ChannelID, msgs []discord.Mes
 func (c *chatView) loadFirstMessages(forum discord.Channel) {
 	f := &c.forum
 	f.first, f.firstOf = f.firstBy[forum.ID], forum.ID
-	f.asked, f.askedN = nil, 0
+	f.asked, f.queue, f.askedN = nil, nil, 0
 	if c.demo {
 		f.first = maps.Clone(f.demoFirst)
 		return
@@ -275,7 +277,7 @@ func (c *chatView) loadFirstMessages(forum discord.Channel) {
 // first message has the post's id.
 func (c *chatView) needFirstMessage(post discord.Channel) {
 	f := &c.forum
-	if c.demo || f.searching > 0 || f.firstOf != post.ParentID || f.askedN >= 4 {
+	if c.demo || f.searching > 0 || f.firstOf != post.ParentID {
 		return
 	}
 	if _, ok := f.first[post.ID]; ok || f.asked[post.ID] {
@@ -285,35 +287,53 @@ func (c *chatView) needFirstMessage(post discord.Channel) {
 		f.asked = make(map[discord.ChannelID]bool)
 	}
 	f.asked[post.ID] = true
-	f.askedN++
-	forum := post.ParentID
+	f.queue = append(f.queue, post.ID)
+	c.sendPostData(post.ParentID)
+}
+
+// postDataBatch is how many posts Discord's app asks the previews of at once.
+const postDataBatch = 10
+
+// sendPostData asks for the previews of the posts waiting, as Discord's app
+// does: ten at a time, one batch after another, from the forum's post data.
+func (c *chatView) sendPostData(forum discord.ChannelID) {
+	f := &c.forum
+	if f.askedN > 0 || len(f.queue) == 0 {
+		return
+	}
+	n := min(len(f.queue), postDataBatch)
+	ids := slices.Clone(f.queue[:n])
+	f.queue = f.queue[n:]
+	f.askedN = 1
 	go func() {
-		// The endpoint of a single message is for bots only: the list of
-		// the post's messages around its first gives it.
-		msgs, err := c.st.Client.RequestJSON[[]discord.Message]("GET",
-			api.EndpointChannels+post.ID.String()+"/messages?limit=1&around="+post.ID.String())
+		var res struct {
+			Threads map[string]struct {
+				FirstMessage *discord.Message `json:"first_message"`
+			} `json:"threads"`
+		}
+		err := c.st.Client.RequestJSONInto(&res, "POST", api.EndpointChannels+forum.String()+"/post-data",
+			httputil.WithJSONBody(map[string]any{"thread_ids": ids}))
 		c.u.post(func() {
-			if f.firstOf == forum && f.askedN > 0 {
-				f.askedN--
-			}
-			if err != nil {
-				slog.Warn("could not get a post's first message", "post", post.ID, "err", err)
+			if f.firstOf != forum {
 				return
 			}
-			var got []discord.Message
-			for _, m := range msgs {
-				if m.ID == discord.MessageID(post.ID) {
-					if !m.ChannelID.IsValid() {
-						m.ChannelID = post.ID
-					}
-					got = append(got, m)
-				}
+			f.askedN = 0
+			if err != nil {
+				slog.Warn("could not get the forum's post previews", "forum", forum, "err", err)
+				return
 			}
-			if len(got) == 0 {
-				// The first message was deleted: the post shows its sign.
-				got = []discord.Message{{ID: discord.MessageID(post.ID), ChannelID: post.ID}}
+			got := make([]discord.Message, 0, len(ids))
+			for _, id := range ids {
+				m := discord.Message{ID: discord.MessageID(id)}
+				// None is a first message deleted: the post shows its sign.
+				if t, ok := res.Threads[id.String()]; ok && t.FirstMessage != nil {
+					m = *t.FirstMessage
+				}
+				m.ChannelID = id
+				got = append(got, m)
 			}
 			c.noteFirstMessages(forum, got)
+			c.sendPostData(forum)
 		})
 	}()
 }
