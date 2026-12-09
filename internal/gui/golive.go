@@ -155,6 +155,16 @@ func (c *chatView) openStreamPicker() {
 				}
 			}
 			sp.cards = make([]widget.Clickable, len(sources))
+			// Changing a stream starts from what it shares, for a change of
+			// quality alone to keep it.
+			if sp.changing {
+				for i, s := range sources {
+					if sameSource(s, u.voice.streamSrc) {
+						sp.chosen, sp.screens = i, s.Kind == golive.Screen
+						break
+					}
+				}
+			}
 		})
 	}()
 }
@@ -223,13 +233,10 @@ func (c *chatView) updateStreamPicker(gtx layout.Context) {
 		same := settings.StreamHeight == sp.height && settings.StreamFPS == sp.fps
 		settings.StreamHeight, settings.StreamFPS = sp.height, sp.fps
 		c.u.saveVoiceSettings()
-		if sp.changing && c.u.streaming() {
-			if same || c.u.voice.stream == nil {
-				c.changeStream(sp.sources[chosen])
-				return
-			}
-			// A stream keeps its quality for good: a new one takes its place.
-			u, old := c.u, c.u.voice.stream
+		if old := c.u.voice.stream; sp.changing && old != nil && old.LinkcordOnly() != c.u.voiceSettings().StreamLinkcordOnly {
+			// Who can watch is how the stream is sent from its start: a new
+			// one takes its place.
+			u := c.u
 			src, q := sp.sources[chosen], golive.Quality{Height: sp.height, FPS: sp.fps}
 			u.voice.stream = nil
 			go func() {
@@ -239,6 +246,22 @@ func (c *chatView) updateStreamPicker(gtx layout.Context) {
 				time.Sleep(2 * time.Second)
 				u.post(func() { c.startStream(src, q) })
 			}()
+			return
+		}
+		if sp.changing && c.u.streaming() {
+			// As Discord's client: the stream goes on at the new quality,
+			// for its viewers to keep watching, rather than ending for a new
+			// one.
+			if q := (golive.Quality{Height: sp.height, FPS: sp.fps}); !same || c.u.voice.streamQ != q {
+				c.u.voice.streamQ = q
+				if s := c.u.voice.stream; s != nil {
+					s.SetQuality(q)
+				}
+			}
+			// The same window or screen goes on as it is.
+			if src := sp.sources[chosen]; !sameSource(src, c.u.voice.streamSrc) {
+				c.changeStream(src)
+			}
 			return
 		}
 		c.startStream(sp.sources[chosen], golive.Quality{Height: sp.height, FPS: sp.fps})
@@ -842,6 +865,7 @@ func (c *chatView) changeStream(src golive.Source) {
 	if s == nil {
 		return
 	}
+	v.streamSrc = src
 	go func() {
 		err := s.SetSource(src)
 		u.post(func() {
@@ -852,6 +876,17 @@ func (c *chatView) changeStream(src golive.Source) {
 			u.voiceInfo("Your stream changed")
 		})
 	}()
+}
+
+// sameSource reports whether a and b are the same screen or window.
+func sameSource(a, b golive.Source) bool {
+	if a.Kind != b.Kind {
+		return false
+	}
+	if a.Kind == golive.Window {
+		return a.Window == b.Window
+	}
+	return a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H
 }
 
 // mainScreen is the index of the main screen of sources, or of the first

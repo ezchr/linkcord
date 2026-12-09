@@ -335,3 +335,79 @@ func TestStreamLoopback(t *testing.T) {
 		}
 	}
 }
+
+// TestStreamQualityChange changes a stream's quality while it is watched,
+// as Discord's client does: the stream goes on, at the new size, without
+// ending.
+func TestStreamQualityChange(t *testing.T) {
+	if os.Getenv("LINKCORD_LOOPBACK") == "" {
+		t.Skip("LINKCORD_LOOPBACK is not set: it streams the screen for about 10 s")
+	}
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("FFmpeg is not installed")
+	}
+	var screen *Source
+	for _, s := range Sources(0, 160) {
+		if s.Kind == Screen && (screen == nil || s.Primary) {
+			s := s
+			screen = &s
+		}
+	}
+	if screen == nil {
+		t.Skip("no screen to share")
+	}
+	f := newFakeDiscord(t)
+	guild, channel := discord.GuildID(10), discord.ChannelID(20)
+	stream, err := Start(context.Background(), Params{
+		Main: f, Subscribe: f.Subscribe, GuildID: guild, ChannelID: channel, UserID: 1,
+		SessionID: "s1", Source: *screen, Quality: Quality{Height: 720, FPS: 30},
+		CodecDir: filepath.Join(os.Getenv("LOCALAPPDATA"), "linkcord"),
+	})
+	if err != nil {
+		t.Fatalf("streaming: %v", err)
+	}
+	defer stream.Stop()
+	w, err := StartWatching(context.Background(), WatchParams{
+		Main: f, Subscribe: f.Subscribe, GuildID: guild, ChannelID: channel, StreamerID: 1, UserID: 2,
+		SessionID: "s2", FFmpeg: ffmpeg,
+	})
+	if err != nil {
+		t.Fatalf("watching: %v", err)
+	}
+	defer w.Stop()
+	height := func() int { _, h, _ := w.Info(); return h }
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if ok() {
+				return
+			}
+		}
+		t.Fatalf("%s: never (watched at height %d)", what, height())
+	}
+	waitFor("the first pictures at 720", func() bool { return height() == 720 })
+	sent := func() (h, fps float64) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		v := f.videos["1"]
+		if v == nil {
+			return 0, 0
+		}
+		st := v["streams"].([]any)[0].(map[string]any)
+		return st["max_resolution"].(map[string]any)["height"].(float64), st["max_framerate"].(float64)
+	}
+	stream.SetQuality(Quality{Height: 480, FPS: 15})
+	waitFor("the stream server told 480 at 15", func() bool { h, r := sent(); return h == 480 && r == 15 })
+	waitFor("pictures at 480", func() bool { return height() == 480 })
+	before := w.frames.Load()
+	time.Sleep(time.Second)
+	if n := w.frames.Load() - before; n == 0 {
+		t.Errorf("no picture in the second after the change")
+	}
+	select {
+	case <-stream.Done():
+		t.Fatal("the stream ended with the change")
+	default:
+	}
+}

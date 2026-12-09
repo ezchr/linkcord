@@ -3,6 +3,7 @@
 package golive
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -73,6 +74,10 @@ type Stream struct {
 	// screen or window.
 	keyframe chan struct{}
 	source   chan *capturer
+	// quality is how the stream is sent, which SetQuality changes while it
+	// goes on, and requality tells the loop it changed.
+	quality   atomic.Pointer[Quality]
+	requality chan struct{}
 
 	mu      sync.Mutex
 	viewers []discord.UserID
@@ -102,11 +107,14 @@ func Start(ctx context.Context, p Params) (*Stream, error) {
 		done:      make(chan struct{}),
 		keyframe:  make(chan struct{}, 1),
 		source:    make(chan *capturer, 1),
+		requality: make(chan struct{}, 1),
 		seen:      make(map[string]bool),
 		connected: make(map[discord.UserID]bool),
 		created:   make(chan *StreamCreateEvent, 1),
 		servers:   make(chan *StreamServerUpdateEvent, 1),
 	}
+	q := p.Quality
+	s.quality.Store(&q)
 	ok := false
 	defer func() {
 		if !ok {
@@ -115,9 +123,14 @@ func Start(ctx context.Context, p Params) (*Stream, error) {
 	}()
 
 	created, server := s.created, s.servers
+	// ours is set once Discord created this stream: an end told before is
+	// that of a stream of the same key before it, which Discord ends a
+	// moment late, and not this one's.
+	var ours atomic.Bool
 	s.rm = append(s.rm,
 		p.Subscribe(func(ev *StreamCreateEvent) {
 			if ev.StreamKey == s.key {
+				ours.Store(true)
 				select {
 				case created <- ev:
 				default:
@@ -141,6 +154,10 @@ func Start(ctx context.Context, p Params) (*Stream, error) {
 		}),
 		p.Subscribe(func(ev *StreamDeleteEvent) {
 			if ev.StreamKey == s.key {
+				if !ours.Load() {
+					s.log.Info("the end of a stream before this one", "reason", ev.Reason)
+					return
+				}
 				reason := ev.Reason
 				if reason == "" {
 					reason = "the stream was ended"
@@ -201,7 +218,7 @@ func Start(ctx context.Context, p Params) (*Stream, error) {
 	if okGrab {
 		w, h = first.w, first.h
 	}
-	ow, oh := p.Quality.size(w, h)
+	ow, oh := s.q().size(w, h)
 	c.send(wait, &voicegateway.SpeakingEvent{Speaking: voicegateway.Soundshare, SSRC: r.SSRC})
 	if err := s.sendVideo(wait, c, ow, oh); err != nil {
 		capt.close()
@@ -294,7 +311,7 @@ func (s *Stream) connect(wait, loopCtx context.Context, se *StreamServerUpdateEv
 	d := desc.(*sessionDescriptionEvent)
 	s.setKeyframeInterval(d.KeyframeInterval)
 	s.log.Info("stream server ready", "mode", d.Mode, "audio_codec", d.AudioCodec, "video_codec", d.VideoCodec,
-		"dave", d.DAVEProtocolVersion, "ssrc", r.SSRC, "video_ssrc", r.Streams[0].SSRC, "rtx_ssrc", r.Streams[0].RTXSSRC, "streams", len(r.Streams), "modes", r.Modes)
+		"dave", d.DAVEProtocolVersion, "ssrc", r.SSRC, "video_ssrc", r.Streams[0].SSRC, "stream_type", r.Streams[0].Type, "rtx_ssrc", r.Streams[0].RTXSSRC, "streams", len(r.Streams), "modes", r.Modes)
 	if err = med.useSecret(d.Mode, d.SecretKey); err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -321,9 +338,10 @@ func (s *Stream) video(c *conn, w, h int) *videoCommand {
 		VideoSSRC: st.SSRC,
 		RTXSSRC:   st.RTXSSRC,
 		Streams: []videoStream{{
-			Type: "video", RID: "100", SSRC: st.SSRC, Active: true, Quality: 100, RTXSSRC: st.RTXSSRC,
-			MaxBitrate:    s.p.Quality.bitrate(w, h) * 3 / 2,
-			MaxFramerate:  s.p.Quality.FPS,
+			// As Discord's client, the kind of stream the server gave.
+			Type: cmp.Or(st.Type, "video"), RID: "100", SSRC: st.SSRC, Active: true, Quality: 100, RTXSSRC: st.RTXSSRC,
+			MaxBitrate:    s.q().bitrate(w, h) * 3 / 2,
+			MaxFramerate:  s.q().FPS,
 			MaxResolution: maxResolution{Type: "fixed", Width: w, Height: h},
 		}},
 	}
@@ -489,6 +507,9 @@ type streamFrame struct {
 	// frame holds until the encoder is done with it.
 	tex, dev unsafe.Pointer
 	elapsed  time.Duration
+	// fps is the rate it was captured at: a change of quality takes effect
+	// with the pictures captured after it.
+	fps int
 	// idr asks for a keyframe.
 	idr bool
 }
@@ -565,7 +586,7 @@ func (s *Stream) loop(capt *capturer) {
 		default:
 		}
 	}()
-	fps := max(s.p.Quality.FPS, 1)
+	fps := max(s.q().FPS, 1)
 	tick := time.NewTicker(time.Second / time.Duration(fps))
 	defer tick.Stop()
 	report := time.NewTicker(time.Second)
@@ -602,7 +623,7 @@ func (s *Stream) loop(capt *capturer) {
 	resize := func(w, h int) {
 		if w != srcW || h != srcH {
 			srcW, srcH = w, h
-			ow, oh = s.p.Quality.size(srcW, srcH)
+			ow, oh = s.q().size(srcW, srcH)
 		}
 	}
 	method := func() string {
@@ -654,6 +675,17 @@ func (s *Stream) loop(capt *capturer) {
 			// Sent at once, even if the screen did not change: a viewer
 			// waits for it.
 			wantFrame, idr = true, true
+			continue
+		case <-s.requality:
+			// As Discord's client: the stream goes on at the new size and
+			// rate, from a keyframe, which the encoder opened anew for it
+			// starts with.
+			if f := max(s.q().FPS, 1); f != fps {
+				fps = f
+				tick.Reset(time.Second / time.Duration(fps))
+			}
+			srcW, srcH = 0, 0
+			haveLast, wantFrame, idr = false, true, true
 			continue
 		case <-tick.C:
 		}
@@ -758,7 +790,7 @@ func (s *Stream) loop(capt *capturer) {
 				continue
 			}
 		}
-		job.elapsed, job.idr = time.Since(start), idr
+		job.elapsed, job.idr, job.fps = time.Since(start), idr, fps
 		wantFrame, idr, lastFrame = false, false, time.Now()
 		select {
 		case jobs <- job:
@@ -776,8 +808,9 @@ func (s *Stream) loop(capt *capturer) {
 func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *encodeStats, wantNV12, gpuOK *atomic.Bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	fps := max(s.p.Quality.FPS, 1)
 	var (
+		// encFPS is the rate the encoder was opened for.
+		encFPS  int
 		enc     *encoder
 		last    streamFrame
 		scratch []byte
@@ -799,7 +832,6 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 			enc.close()
 		}
 	}()
-	idrEvery := fps * int(keyframeEvery/time.Second)
 	var rateAt, idrWanted time.Time
 	rateNow := 0
 	for job := range jobs {
@@ -812,12 +844,15 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 				continue
 			}
 			// The last picture again; last keeps what it holds.
-			job.buf, job.tex, job.dev, job.w, job.h, job.nv12 = last.buf, last.tex, last.dev, last.w, last.h, last.nv12
+			job.buf, job.tex, job.dev, job.w, job.h, job.nv12, job.fps = last.buf, last.tex, last.dev, last.w, last.h, last.nv12, last.fps
 		} else {
 			done(last)
 			last = job
 		}
 		onGPU := job.tex != nil
+		fps := max(job.fps, 1)
+		q := Quality{FPS: fps}
+		idrEvery := fps * int(keyframeEvery/time.Second)
 		// A keyframe a viewer waits for: some graphics cards' encoders
 		// ignore the request, or lose it, and the viewer would wait for the
 		// next one on schedule, up to keyframeEvery. Asked again after
@@ -836,15 +871,17 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 				job.idr = true
 			}
 		}
-		// A new size gets a new encoder, which starts with a keyframe; so
-		// does a texture of another device, as after a change of resolution.
-		if enc == nil || enc.w != job.w || enc.h != job.h || onGPU && !enc.textures(job.dev) {
-			resized := enc != nil && (enc.w != job.w || enc.h != job.h)
+		// A new size or rate gets a new encoder, which starts with a
+		// keyframe; so does a texture of another device, as after a change
+		// of resolution.
+		if enc == nil || enc.w != job.w || enc.h != job.h || encFPS != fps || onGPU && !enc.textures(job.dev) {
+			resized := enc != nil && (enc.w != job.w || enc.h != job.h || encFPS != fps)
 			if enc != nil {
 				enc.close()
 				enc = nil
 			}
-			bitrate := s.p.Quality.bitrate(job.w, job.h)
+			bitrate := q.bitrate(job.w, job.h)
+			encFPS = fps
 			if onGPU {
 				if enc = newEncoderOn(addRefCOM(job.dev), job.w, job.h, fps, bitrate, idrEvery); enc == nil {
 					// The capture goes back to the processor; this picture,
@@ -875,7 +912,7 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 		// once a second.
 		if s.m() != nil && time.Since(rateAt) > time.Second {
 			rateAt = time.Now()
-			if want := s.m().targetBitrate(s.p.Quality.bitrate(job.w, job.h)); want != rateNow {
+			if want := s.m().targetBitrate(q.bitrate(job.w, job.h)); want != rateNow {
 				if rateNow == 0 || abs(want-rateNow)*20 > rateNow {
 					enc.setBitrate(want)
 					s.m().paceBps.Store(int64(want))
@@ -1172,6 +1209,25 @@ func (s *Stream) encrypt(pic []byte) ([]byte, error) {
 		}
 	}
 	return nil, errors.New("golive: could not veil a picture")
+}
+
+// LinkcordOnly reports whether only Linkcord shows the stream.
+func (s *Stream) LinkcordOnly() bool { return s.p.LinkcordOnly }
+
+// q is the quality the stream is sent at.
+func (s *Stream) q() Quality { return *s.quality.Load() }
+
+// SetQuality sends the stream at q from now on, without ending it, as
+// Discord's client changes a stream's resolution and frame rate: the
+// encoder is opened anew at the new size and rate, and the stream server
+// told of them.
+func (s *Stream) SetQuality(q Quality) {
+	s.quality.Store(&q)
+	s.log.Info("stream quality", "height", q.Height, "fps", q.FPS)
+	select {
+	case s.requality <- struct{}{}:
+	default:
+	}
 }
 
 // SetSource shares src in place of what is shared, without ending the

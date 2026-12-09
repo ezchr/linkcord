@@ -33,6 +33,8 @@ func (*Stream) Stop()                     {}
 
 func (*Stream) Sound() bool   { return false }
 func (*Stream) SetSound(bool) {}
+func (*Stream) SetQuality(Quality) {}
+func (*Stream) LinkcordOnly() bool  { return false }
 
 // WatchParams is what watching someone's stream needs.
 type WatchParams struct {
