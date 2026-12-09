@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"gioui.org/f32"
 	"cmp"
 	"fmt"
 	"image"
@@ -276,7 +277,7 @@ func (c *chatView) layoutThreadRow(gtx layout.Context, r channelRow) layout.Dime
 		if selected || hovered || unread != ningen.ChannelRead {
 			col = colorHeader
 		}
-		name := label(th, 14, col, r.label)
+		name := medium(label(th, 16, col, r.label))
 		if unread != ningen.ChannelRead {
 			name = bold(name)
 		}
@@ -291,12 +292,26 @@ func (c *chatView) layoutThreadRow(gtx layout.Context, r channelRow) layout.Dime
 		)
 	}, selected)
 	t.Pop()
-	// The line comes down from the channel's sign and turns to the thread.
-	x, w := gtx.Dp(18), max(gtx.Dp(2), 1)
-	mid := dims.Size.Y / 2
-	line := colorSelected
-	paint.FillShape(gtx.Ops, line, clip.Rect{Min: image.Pt(x, -gtx.Dp(8)), Max: image.Pt(x+w, mid+w)}.Op())
-	paint.FillShape(gtx.Ops, line, clip.Rect{Min: image.Pt(x, mid), Max: image.Pt(indent-gtx.Dp(2), mid+w)}.Op())
+	// The line comes down from the channel's sign and turns to the thread
+	// round, as Discord's spine.
+	x, w := float32(gtx.Dp(18))+float32(max(gtx.Dp(2), 1))/2, float32(max(gtx.Dp(2), 1))
+	mid := float32(dims.Size.Y / 2)
+	rad := float32(gtx.Dp(8))
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	// Under another thread, it goes on from that one's line.
+	top := -float32(gtx.Dp(8))
+	for i, row := range c.rows {
+		if row.kind == rowThread && row.ch.ID == r.ch.ID && i > 0 && c.rows[i-1].kind == rowThread {
+			top = -mid - rad
+			break
+		}
+	}
+	p.MoveTo(f32.Pt(x, top))
+	p.LineTo(f32.Pt(x, mid-rad))
+	p.QuadTo(f32.Pt(x, mid), f32.Pt(x+rad, mid))
+	p.LineTo(f32.Pt(float32(indent-gtx.Dp(2)), mid))
+	paint.FillShape(gtx.Ops, colorSelected, clip.Stroke{Path: p.End(), Width: w}.Op())
 	dims.Size.X += indent
 	if rightClicked(gtx, c.rightTag("ch"+r.ch.ID.String()), dims.Size) {
 		c.openChannelMenu(r.ch)
