@@ -291,8 +291,9 @@ func (c *chatView) inlineSpans(s string, m discord.Message, base richtext.SpanSt
 				case mt[5] != "":
 					txt := mt[0]
 					if sec, err := strconv.ParseInt(mt[5], 10, 64); err == nil {
-						txt = time.Unix(sec, 0).Local().Format("02/01/2006 15:04")
+						txt = discordTimestamp(time.Unix(sec, 0), timestampStyle(mt[0]))
 					}
+					// In its box, as Discord's.
 					special(txt, colorText, "", "", false)
 				case mt[6] != "":
 					special(mt[6], colorLink, metaURL, mt[7], false)

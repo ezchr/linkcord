@@ -704,8 +704,7 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 											if !c.selChannel.GuildID.IsValid() {
 												hint = "Message @" + c.dmName(*c.selChannel)
 											}
-											e := material.Editor(th, &c.composer, tr(hint))
-											e.HintColor = colorMuted
+											e := material.Editor(th, &c.composer, "")
 											e.Color = colorText
 											e.TextSize = 15
 											e.SelectionColor = withAlpha(colorAccent, 0x60)
@@ -714,6 +713,12 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 											macro := op.Record(gtx.Ops)
 											d := e.Layout(gtx)
 											call := macro.Stop()
+											if c.composer.Len() == 0 {
+												// On one line, cut short with "…" as Discord's.
+												hgtx := gtx
+												hgtx.Constraints.Min = image.Point{}
+												oneLine(label(th, 15, colorMuted, tr(hint))).Layout(hgtx)
+											}
 											c.paintComposerMentions(gtx, d.Size)
 											call.Add(gtx.Ops)
 											return d

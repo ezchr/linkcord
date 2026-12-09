@@ -39,6 +39,8 @@ var spanish = map[string]string{
 	" · click to download": " · clic para descargar",
 	" • enter to ": " • enter para ",
 	"(edited)": "(editado)",
+	"today at": "hoy a las",
+	"yesterday at": "ayer a las",
 	". Confirm sign-in on your phone.": ". Confirma el inicio de sesión en tu teléfono.",
 	"1 Blocked Message": "1 mensaje bloqueado",
 	"1 Hour": "1 hora",

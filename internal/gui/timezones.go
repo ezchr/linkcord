@@ -107,7 +107,7 @@ func (c *chatView) layoutLocalTime(gtx layout.Context, id discord.UserID) layout
 			return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
 				return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-					layout.Rigid(label(th, 13, colorText, now.Format("15:04")+" · "+zoneName(zone)).Layout),
+					layout.Rigid(label(th, 13, colorText, clockTime(now)+" · "+zoneName(zone)).Layout),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
 					layout.Rigid(label(th, 12, colorLink, "change").Layout),
 				)

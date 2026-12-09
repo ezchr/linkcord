@@ -103,7 +103,7 @@ func (c *chatView) layoutVoiceLog(gtx layout.Context) layout.Dimensions {
 										}),
 										layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 										layout.Flexed(1, oneLine(label(th, 13, colorText, name+" "+verb)).Layout),
-										layout.Rigid(label(th, 12, colorMuted, e.at.Local().Format("15:04")).Layout),
+										layout.Rigid(label(th, 12, colorMuted, clockTime(e.at.Local())).Layout),
 									)
 								})
 							})

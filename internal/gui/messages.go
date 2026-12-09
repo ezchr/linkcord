@@ -496,12 +496,19 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 					if c.act.hover != m.ID && c.act.barOver != m.ID {
 						return layout.Dimensions{Size: image.Pt(w, 0)}
 					}
-					gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
-					return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						l := oneLine(label(th, 11, colorMuted, m.Timestamp.Time().Local().Format("15:04")))
+					// 56 wide as Discord's, into the margin at its left, for
+					// "12:05 PM" to fit.
+					extra := gtx.Dp(16)
+					t := op.Offset(image.Pt(-extra, 0)).Push(gtx.Ops)
+					lgtx := gtx
+					lgtx.Constraints.Min.X, lgtx.Constraints.Max.X = w+extra, w+extra
+					dims := layout.Inset{Top: unit.Dp(4)}.Layout(lgtx, func(gtx layout.Context) layout.Dimensions {
+						l := oneLine(label(th, 11, colorMuted, clockTime(m.Timestamp.Time().Local())))
 						l.Alignment = text.End
 						return l.Layout(gtx)
 					})
+					t.Pop()
+					return layout.Dimensions{Size: image.Pt(w, dims.Size.Y)}
 				}
 				pic := func(gtx layout.Context) layout.Dimensions {
 					return c.msgClick(m.ID, 0).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1318,7 +1325,7 @@ func (c *chatView) renderContent(m discord.Message) string {
 		if err != nil {
 			return match
 		}
-		return time.Unix(sec, 0).Local().Format("02/01/2006 15:04")
+		return discordTimestamp(time.Unix(sec, 0), timestampStyle(match))
 	})
 	return s
 }
@@ -1396,7 +1403,7 @@ func messageTime(t time.Time) string {
 	y1, m1, d1 := t.Date()
 	y2, m2, d2 := time.Now().Date()
 	if y1 == y2 && m1 == m2 && d1 == d2 {
-		return t.Format("15:04")
+		return clockTime(t)
 	}
 	return formatTime(t)
 }
@@ -1408,11 +1415,11 @@ func formatTime(t time.Time) string {
 	y2, m2, d2 := now.Date()
 	switch {
 	case y1 == y2 && m1 == m2 && d1 == d2:
-		return "today at " + t.Format("15:04")
+		return tr("today at") + " " + clockTime(t)
 	case y1 == y2 && m1 == m2 && d1 == d2-1:
-		return "yesterday at " + t.Format("15:04")
+		return tr("yesterday at") + " " + clockTime(t)
 	}
-	return t.Format("02/01/2006 15:04")
+	return shortDate(t) + " " + clockTime(t)
 }
 
 func formatSize(n uint64) string {

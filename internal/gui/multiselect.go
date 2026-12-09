@@ -133,7 +133,7 @@ func copyLines(msgs []discord.Message, name, text func(discord.Message) string) 
 		if i > 0 {
 			b.WriteString("\n\n")
 		}
-		fmt.Fprintf(&b, "%s — %s", name(m), m.Timestamp.Time().Local().Format("02/01/2006 15:04"))
+		fmt.Fprintf(&b, "%s — %s", name(m), shortDate(m.Timestamp.Time().Local())+" "+clockTime(m.Timestamp.Time().Local()))
 		if t := text(m); t != "" {
 			b.WriteString("\n" + t)
 		}
