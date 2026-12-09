@@ -407,13 +407,13 @@ func (c *chatView) layoutMemberName(gtx layout.Context, m *discord.Member, guild
 	if m.User.Bot {
 		marks = append(marks, mark{botTag(c.u.th, m.User), 0})
 	}
-	if c.u.linkcordUsers[m.User.ID] {
-		marks = append(marks, mark{func(gtx layout.Context) layout.Dimensions { return linkcordLogo(gtx, 14) }, 3})
-	}
 	if pg := m.User.PrimaryGuild; pg != nil && pg.Enabled && pg.Tag != "" {
 		marks = append(marks, mark{func(gtx layout.Context) layout.Dimensions {
 			return c.guildTag(gtx, pg.GuildID, pg.Badge, pg.Tag)
 		}, 1})
+	}
+	if c.u.linkcordUsers[m.User.ID] {
+		marks = append(marks, mark{func(gtx layout.Context) layout.Dimensions { return linkcordLogo(gtx, 14) }, 3})
 	}
 	if guildID.IsValid() && m.BoostedSince.IsValid() {
 		marks = append(marks, mark{func(gtx layout.Context) layout.Dimensions {
