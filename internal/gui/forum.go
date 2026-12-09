@@ -420,7 +420,15 @@ func (c *chatView) updateForum(gtx layout.Context, forum discord.Channel) {
 			if _, err := c.st.Cabinet.Channel(th.ID); err != nil {
 				c.st.Cabinet.ChannelSet(&th, false)
 			}
+			// Beside the forum, as Discord opens a post, unless chosen
+			// otherwise.
+			if !c.u.app.NoForumPanel {
+				c.forumPanel = forum
+			}
 			c.openThread(th)
+			if !c.u.app.NoForumPanel {
+				c.forumPanel = forum
+			}
 			return
 		}
 	}
@@ -438,11 +446,15 @@ type forumLine struct {
 
 // layoutForum is the forum open: a button to post, and its posts.
 func (c *chatView) layoutForum(gtx layout.Context) layout.Dimensions {
+	return c.layoutForumOf(gtx, *c.selChannel)
+}
+
+// layoutForumOf is the forum: open, or beside one of its posts.
+func (c *chatView) layoutForumOf(gtx layout.Context, forum discord.Channel) layout.Dimensions {
 	th := c.u.th
-	forum := *c.selChannel
 	c.updateForum(gtx, forum)
-	if c.selChannel == nil || c.selChannel.ID != forum.ID {
-		// A post was opened.
+	if c.selChannel == nil || c.selChannel.ID != forum.ID && c.forumPanel.ID != forum.ID {
+		// A post was opened in its place.
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
 	active, older := c.forumPosts(forum)

@@ -54,6 +54,11 @@ func (c *chatView) layoutMessages(gtx layout.Context) layout.Dimensions {
 	if !c.selChannel.GuildID.IsValid() {
 		title = "@ " + c.dmName(*c.selChannel)
 	}
+	if f := c.forumPanel; f.ID.IsValid() && isThread(c.selChannel.Type) && c.selChannel.ParentID == f.ID {
+		if dims, ok := c.layoutForumWithPost(gtx); ok {
+			return dims
+		}
+	}
 	if isForum(c.selChannel.Type) && !c.selectedHidden() {
 		// A forum lists its posts, and has nothing to type in.
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -75,13 +80,22 @@ func (c *chatView) layoutMessages(gtx layout.Context) layout.Dimensions {
 // chatHeader is the bar above the messages: the channel or person, the
 // topic, and the button that shows or hides the member list.
 func (c *chatView) chatHeader(gtx layout.Context, title string) layout.Dimensions {
+	return c.chatHeaderFor(gtx, title, c.selChannel)
+}
+
+// chatHeaderOf is the header of ch, which need not be the channel open: the
+// forum beside one of its posts.
+func (c *chatView) chatHeaderOf(gtx layout.Context, ch discord.Channel) layout.Dimensions {
+	return c.chatHeaderFor(gtx, ch.Name, &ch)
+}
+
+func (c *chatView) chatHeaderFor(gtx layout.Context, title string, ch *discord.Channel) layout.Dimensions {
 	th := c.u.th
 	height := gtx.Dp(48)
 	size := image.Pt(gtx.Constraints.Max.X, height)
 	gtx.Constraints = layout.Exact(size)
 	// A thin line under it, as Discord's.
 	paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Min: image.Pt(0, height-1), Max: size}.Op())
-	ch := c.selChannel
 	layout.Inset{Left: unit.Dp(16), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -146,6 +160,10 @@ func (c *chatView) chatHeader(gtx layout.Context, title string) layout.Dimension
 			// In Discord's order: pins, members, then the search box; after
 			// it, Linkcord's: the first message, the update and the inbox.
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				// A post beside its forum has them in its own panel.
+				if c.selChannel == nil || ch.ID != c.selChannel.ID {
+					return layout.Dimensions{}
+				}
 				return vcenter(gtx, c.layoutThreadButtons)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

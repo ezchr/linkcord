@@ -87,6 +87,9 @@ type appSettings struct {
 	// NoStaffTags the crowns of a server's owner, admins and managers.
 	NoPlatformIcons bool `json:"no_platform_icons,omitempty"`
 	NoStaffTags     bool `json:"no_staff_tags,omitempty"`
+	// NoForumPanel opens forum posts in place of the forum, not in a panel
+	// beside it as Discord does.
+	NoForumPanel bool `json:"no_forum_panel,omitempty"`
 	// TimeZones are where the user said people live, by user ID, for their
 	// profiles to say what time it is for them.
 	TimeZones map[string]string `json:"time_zones,omitempty"`
@@ -241,6 +244,7 @@ type generalView struct {
 	whoReactedBtn                            widget.Clickable
 	modInfoBtn                               widget.Clickable
 	platformIconsBtn, staffTagsBtn           widget.Clickable
+	forumPanelBtn                            widget.Clickable
 	rejoinBtn, narratorBtn, statsBtn         widget.Clickable
 	statsResetBtn                            widget.Clickable
 	hiddenChBtn                              widget.Clickable
@@ -389,6 +393,10 @@ func (c *chatView) updateGeneral(gtx layout.Context) {
 	}
 	if g.staffTagsBtn.Clicked(gtx) {
 		u.app.NoStaffTags = !u.app.NoStaffTags
+		u.saveAppSettings()
+	}
+	if g.forumPanelBtn.Clicked(gtx) {
+		u.app.NoForumPanel = !u.app.NoForumPanel
 		u.saveAppSettings()
 	}
 	if g.modInfoBtn.Clicked(gtx) {
@@ -546,6 +554,11 @@ func (c *chatView) featureRows() []layout.Widget {
 		func(gtx layout.Context) layout.Dimensions {
 			return switchRow(gtx, th, &g.staffTagsBtn, "Staff Crowns",
 				"A crown beside the names of a server's admins: gold for its owner and those of its highest admin role, gray for the other admins. Bots' roles do not count.", !c.u.app.NoStaffTags)
+		},
+		layout.Spacer{Height: unit.Dp(16)}.Layout,
+		func(gtx layout.Context) layout.Dimensions {
+			return switchRow(gtx, th, &g.forumPanelBtn, "Forum Posts Beside the Forum",
+				"A post opened from a forum shows in a panel at its right, the forum still there, as on Discord.", !c.u.app.NoForumPanel)
 		},
 		layout.Spacer{Height: unit.Dp(16)}.Layout,
 		func(gtx layout.Context) layout.Dimensions {

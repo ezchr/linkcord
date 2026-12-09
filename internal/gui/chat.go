@@ -142,6 +142,8 @@ type chatView struct {
 	// stream whose card shows while its streamer is hovered.
 	previews map[string]*streamPreview
 	live     liveHover
+	// forumPanel is the forum a post open beside it belongs to.
+	forumPanel discord.Channel
 	// threadMembers are who is in each thread opened.
 	threadMembers threadMembers
 	// hiddenMsgs are others' messages deleted for this screen only.
@@ -1206,6 +1208,10 @@ func (c *chatView) mentionName(guildID discord.GuildID, id discord.UserID, m dis
 func (c *chatView) selectChannel(ch discord.Channel) {
 	if c.selChannel != nil && c.selChannel.ID == ch.ID {
 		return
+	}
+	// Anything but another post of the forum beside takes the whole chat.
+	if !isThread(ch.Type) || ch.ParentID != c.forumPanel.ID {
+		c.forumPanel = discord.Channel{}
 	}
 	if c.refreshCancel != nil {
 		c.refreshCancel()
