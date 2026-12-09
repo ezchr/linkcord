@@ -678,7 +678,8 @@ func (c *chatView) mediaChildren(m discord.Message) []layout.FlexChild {
 		}))
 	}
 	for _, e := range m.Embeds {
-		if p, ok := embedPreview(e); ok {
+		e := discordEmbed(e)
+		if p, ok := embedPreview(e); ok && mediaOnlyEmbed(e) {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if p.video {
 					return c.layoutVideo(gtx, p)
@@ -1069,7 +1070,22 @@ func (c *chatView) layoutEmbed(gtx layout.Context, m discord.Message, idx int, e
 			openLink(string(e.Author.URL))
 		}
 	}
+	// The small picture shows only where the embed has no media, as on
+	// Discord.
+	media, ok := embedPreview(e)
+	hasMedia := ok && media.video || e.Image != nil
+	media.video = ok && media.video
 	thumb := e.Thumbnail
+	if hasMedia {
+		thumb = nil
+	}
+	var providerClick *widget.Clickable
+	if p := e.Provider; p != nil && p.URL != "" {
+		providerClick = c.linkClick("embed-provider:" + string(p.URL))
+		if providerClick.Clicked(gtx) {
+			openLink(string(p.URL))
+		}
+	}
 	body := func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
 		gap := func() {
@@ -1077,7 +1093,24 @@ func (c *chatView) layoutEmbed(gtx layout.Context, m discord.Message, idx int, e
 				children = append(children, layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout))
 			}
 		}
+		// The site it is from, first, as Discord's.
+		if p := e.Provider; p != nil && p.Name != "" {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				l := oneLine(medium(label(th, 12, colorText, p.Name)))
+				if providerClick == nil {
+					return l.Layout(gtx)
+				}
+				return providerClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					pointer.CursorPointer.Add(gtx.Ops)
+					if providerClick.Hovered() {
+						l.Color = colorHeader
+					}
+					return l.Layout(gtx)
+				})
+			}))
+		}
 		if a := e.Author; a != nil && a.Name != "" {
+			gap()
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				row := func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -1112,7 +1145,7 @@ func (c *chatView) layoutEmbed(gtx layout.Context, m discord.Message, idx int, e
 					if e.URL != "" {
 						pointer.CursorPointer.Add(gtx.Ops)
 					}
-					return bold(label(th, 15, col, e.Title)).Layout(gtx)
+					return bold(label(th, 16, col, e.Title)).Layout(gtx)
 				})
 			}))
 		}
@@ -1137,7 +1170,7 @@ func (c *chatView) layoutEmbed(gtx layout.Context, m discord.Message, idx int, e
 				var rows []layout.FlexChild
 				// The small picture sits at the right of the text.
 				rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if thumb == nil || e.Image != nil {
+					if thumb == nil {
 						return body(gtx)
 					}
 					return layout.Flex{Alignment: layout.Start}.Layout(gtx,
@@ -1151,10 +1184,16 @@ func (c *chatView) layoutEmbed(gtx layout.Context, m discord.Message, idx int, e
 						}),
 					)
 				}))
-				if e.Image != nil {
-					img := e.Image
+				if hasMedia {
+					// The picture or the video, large under the text.
 					rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return c.layoutMedia(gtx, string(img.Proxy), string(img.URL), int(img.Width), int(img.Height), string(img.URL))
+						return layout.Inset{Top: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							if media.video {
+								return c.layoutVideo(gtx, media)
+							}
+							img := e.Image
+							return c.layoutMedia(gtx, string(img.Proxy), string(img.URL), int(img.Width), int(img.Height), string(img.URL))
+						})
 					}))
 				}
 				if f := e.Footer; f != nil && (f.Text != "" || e.Timestamp.IsValid()) {
@@ -1425,6 +1464,27 @@ func listLayout(gtx layout.Context, th *material.Theme, l *widget.List, n int, w
 }
 
 // embedEmpty is an embed with no part Linkcord can draw.
+// discordEmbed is e as Discord's app takes it in: an article's or an
+// image's thumbnail is its picture, shown large.
+func discordEmbed(e discord.Embed) discord.Embed {
+	if (e.Type == discord.ArticleEmbed || e.Type == discord.ImageEmbed) && e.Thumbnail != nil && e.Image == nil {
+		t := *e.Thumbnail
+		e.Image = &discord.EmbedImage{URL: t.URL, Proxy: t.Proxy, Width: t.Width, Height: t.Height}
+		e.Thumbnail = nil
+	}
+	return e
+}
+
+// mediaOnlyEmbed reports whether e is only a picture or a video, shown
+// without a card as Discord does: a GIF, or media with no title or author
+// that is not a bot's embed.
+func mediaOnlyEmbed(e discord.Embed) bool {
+	if e.Type == discord.GIFVEmbed || e.Type == discord.ImageEmbed {
+		return true
+	}
+	return e.Type != discord.NormalEmbed && e.Title == "" && (e.Author == nil || e.Author.Name == "")
+}
+
 func embedEmpty(e discord.Embed) bool {
 	return e.Title == "" && e.Description == "" && e.Image == nil && len(e.Fields) == 0 &&
 		(e.Author == nil || e.Author.Name == "") && (e.Footer == nil || e.Footer.Text == "") &&
