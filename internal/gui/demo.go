@@ -21,7 +21,8 @@ func (u *ui) startDemo() {
 		return discord.NewSnowflake(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(n) * time.Minute))
 	}
 
-	me := discord.User{ID: discord.UserID(id(1)), Discriminator: "0", Username: "demo_user", DisplayName: "You (demo)"}
+	me := discord.User{ID: discord.UserID(id(1)), Discriminator: "0", Username: "demo_user", DisplayName: "You (demo)",
+		DisplayNameStyles: &discord.DisplayNameStyles{FontID: 8, EffectID: 3, Colors: []uint32{0xe0245e}}}
 	cab.MyselfSet(me, false)
 	users := []discord.User{
 		{ID: discord.UserID(id(2)), Discriminator: "0", Username: "ana", DisplayName: "Ana", PrimaryGuild: &discord.PrimaryGuild{GuildID: discord.GuildID(id(100)), Enabled: true, Tag: "DEMO"},

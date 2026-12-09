@@ -67,6 +67,8 @@ type forumState struct {
 	asList, asGrid, fewer, more widget.Clickable
 	// demoFirst are the first messages of the demo's posts.
 	demoFirst map[discord.ChannelID]discord.Message
+	// filter is the search, sort and tags of the forum's bar.
+	filter forumFilter
 }
 
 // The fewest and most columns of squares, and those first chosen.
@@ -324,6 +326,13 @@ func postPicture(m discord.Message) (proxy, url string, ok bool) {
 			return a.Proxy, a.URL, true
 		}
 	}
+	// A video shows its first picture, as on Discord.
+	for _, a := range m.Attachments {
+		if isVideo(a) && a.Proxy != "" {
+			poster := videoPosterURL(string(a.Proxy))
+			return discord.URL(poster), discord.URL(poster), true
+		}
+	}
 	for _, e := range m.Embeds {
 		if e.Thumbnail != nil && e.Thumbnail.URL != "" {
 			return e.Thumbnail.Proxy, e.Thumbnail.URL, true
@@ -437,20 +446,29 @@ func (c *chatView) layoutForum(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
 	active, older := c.forumPosts(forum)
+	f := &c.forum.filter
+	active = f.sortPosts(f.filterPosts(active))
+	older = f.filterPosts(older)
 	t := &c.threads
 	if c.forum.pos == nil {
 		c.forum.pos = make(map[discord.ChannelID]layout.Position)
 	}
 	c.forum.pos[forum.ID] = c.forum.list.Position
 
+	cols := c.forumColumns()
 	var lines []forumLine
 	if len(active) > 0 {
-		lines = append(lines, forumLine{title: "Active Posts"})
+		// The gallery runs on without headings, as Discord's.
+		if cols == 0 {
+			lines = append(lines, forumLine{title: "Active Posts"})
+		}
 		for i := range active {
 			lines = append(lines, forumLine{post: &active[i]})
 		}
 	}
-	lines = append(lines, forumLine{title: "Older Posts"})
+	if cols == 0 {
+		lines = append(lines, forumLine{title: "Older Posts"})
+	}
 	switch {
 	case t.browseParent == forum.ID && t.loading && len(older) == 0:
 		lines = append(lines, forumLine{note: "Loading…", noteC: colorMuted})
@@ -465,40 +483,12 @@ func (c *chatView) layoutForum(gtx layout.Context) layout.Dimensions {
 	if t.browseParent == forum.ID && t.loading && len(older) > 0 {
 		lines = append(lines, forumLine{note: "Loading…", noteC: colorMuted})
 	}
-	cols := c.forumColumns()
 	if cols > 0 {
 		lines = gridLines(lines, cols)
 	}
 
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: unit.Dp(12), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						topic := forum.Topic
-						if topic == "" {
-							topic = fmt.Sprintf("%d active posts", len(active))
-						}
-						l := label(th, 14, colorMuted, topic)
-						l.MaxLines = 2
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Left: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return c.layoutForumView(gtx, cols)
-						})
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !c.canPost(forum) {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Left: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return smallButton(gtx, th, &c.forum.newPost, colorAccent, "New Post")
-						})
-					}),
-				)
-			})
-		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return c.layoutForumBar(gtx, forum) }),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			// The next page of older posts is asked for as the list nears
 			// its end, as Discord's app does.
@@ -512,7 +502,7 @@ func (c *chatView) layoutForum(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: unit.Dp(14), Bottom: unit.Dp(4)}.Layout(gtx,
 						bold(label(th, 12, colorMuted, strings.ToUpper(ln.title))).Layout)
 				case ln.row != nil:
-					return c.layoutForumRow(gtx, ln.row, cols)
+					return c.layoutForumRow(gtx, ln.row, cols, forum)
 				case ln.post == nil:
 					return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: unit.Dp(6), Bottom: unit.Dp(6)}.Layout(gtx,
 						label(th, 14, ln.noteC, ln.note).Layout)
@@ -583,18 +573,21 @@ func (c *chatView) layoutForumView(gtx layout.Context, cols int) layout.Dimensio
 }
 
 // layoutForumRow is a row of posts as squares, cols across.
-func (c *chatView) layoutForumRow(gtx layout.Context, posts []discord.Channel, cols int) layout.Dimensions {
-	gap := gtx.Dp(8)
-	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+func (c *chatView) layoutForumRow(gtx layout.Context, posts []discord.Channel, cols int, forum discord.Channel) layout.Dimensions {
+	gap := gtx.Dp(16)
+	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16), Top: unit.Dp(8), Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		side := max((gtx.Constraints.Max.X-gap*(cols-1))/cols, gtx.Dp(60))
+		// Cards a little less tall than wide, as Discord's, room kept for
+		// the header and footer when they are narrow.
+		h := max(side*95/100, gtx.Dp(240))
 		for i, post := range posts {
 			t := op.Offset(image.Pt(i*(side+gap), 0)).Push(gtx.Ops)
 			cgtx := gtx
-			cgtx.Constraints = layout.Exact(image.Pt(side, side))
-			c.layoutForumSquare(cgtx, post)
+			cgtx.Constraints = layout.Exact(image.Pt(side, h))
+			c.layoutForumCard(cgtx, post, forum)
 			t.Pop()
 		}
-		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, side)}
+		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 	})
 }
 

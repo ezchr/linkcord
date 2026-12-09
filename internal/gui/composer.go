@@ -85,6 +85,8 @@ type composerState struct {
 	emojiBtn  widget.Clickable
 	// stickerBtn and gifBtn open the picker on its tab.
 	stickerBtn, gifBtn widget.Clickable
+	// appsBtn lists the apps' commands.
+	appsBtn widget.Clickable
 	sending            bool
 	// While files upload: the bytes of them read into the request so far,
 	// out of upTotal (the request is streamed, so what is read is what has
@@ -746,6 +748,16 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 									}),
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 										return pickerButton(gtx, &cs.emojiBtn, cs.emoji != nil && cs.emoji.tab == tabEmoji, emojiGlyph)
+									}),
+									// The apps, as Discord's last button: their commands,
+									// as typing / lists them.
+									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+										if cs.appsBtn.Clicked(gtx) {
+											c.composer.SetText("/")
+											c.composer.SetCaret(1, 1)
+											gtxFocus(c)
+										}
+										return svgButton(gtx, &cs.appsBtn, dcIconAppDirectory, colorMuted, colorHeader)
 									}),
 								)
 							})

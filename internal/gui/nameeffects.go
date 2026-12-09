@@ -48,12 +48,17 @@ func effectName(gtx layout.Context, l material.LabelStyle, st *discord.DisplayNa
 		// little more saturated and lighter.
 		h, s, li := nameToHSL(main)
 		stroke := nameFromHSL(h, min(1, s*1.2), min(0.6, li+0.1), a)
+		// The blur of Discord's text-shadow, as two faint rings.
 		glow := main
-		glow.A = a / 6
-		r := 4 + 0.12*em
-		for i := range 12 {
-			t := float64(i) * math.Pi / 6
-			drawNameAt(gtx, l, glow, f32.Pt(r*float32(math.Cos(t)), r*float32(math.Sin(t))))
+		for _, ring := range []struct {
+			r float32
+			a uint8
+		}{{1.5 + 0.06*em, a / 28}, {3 + 0.1*em, a / 50}} {
+			glow.A = ring.a
+			for i := range 12 {
+				t := float64(i) * math.Pi / 6
+				drawNameAt(gtx, l, glow, f32.Pt(ring.r*float32(math.Cos(t)), ring.r*float32(math.Sin(t))))
+			}
 		}
 		outlineName(gtx, l, stroke, 1+0.04*em)
 		l.Color = white
@@ -95,6 +100,9 @@ func drawNameAt(gtx layout.Context, l material.LabelStyle, col color.NRGBA, off 
 // outlineName draws l in col all around where it will be drawn, w pixels
 // out: an outline, the name drawn over it.
 func outlineName(gtx layout.Context, l material.LabelStyle, col color.NRGBA, w float32) {
+	// A CSS text stroke is centered on the letters' edge: half of it shows
+	// outside them.
+	w /= 2
 	for i := range 8 {
 		t := float64(i) * math.Pi / 4
 		drawNameAt(gtx, l, col, f32.Pt(w*float32(math.Cos(t)), w*float32(math.Sin(t))))

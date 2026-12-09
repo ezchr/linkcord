@@ -2402,7 +2402,10 @@ func (c *chatView) layoutUserPanel(gtx layout.Context) layout.Dimensions {
 												}
 											}
 											return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-												layout.Rigid(oneLine(medium(label(th, 14, colorHeader, name))).Layout),
+												layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+													// In the user's own style, as Discord's panel.
+													return styledName(gtx, oneLine(medium(label(th, 14, colorHeader, name))), c.me, roleLook{})
+												}),
 												layout.Rigid(oneLine(medium(label(th, 12, colorMuted, sub))).Layout),
 											)
 										}),
