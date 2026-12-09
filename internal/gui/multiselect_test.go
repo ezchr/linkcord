@@ -130,9 +130,9 @@ func TestCopyLines(t *testing.T) {
 	got := copyLines(msgs,
 		func(m discord.Message) string { return m.Author.Username },
 		func(m discord.Message) string { return m.Content })
-	want := "ana — 03/05/2026 2:07 PM\nhello\n\n" +
-		"beto — 03/05/2026 2:08 PM\nhttps://cdn.example/a.png\n\n" +
-		"ana — 03/05/2026 2:09 PM\ntwo\nlines"
+	want := "ana — 3/5/2026 2:07 PM\nhello\n\n" +
+		"beto — 3/5/2026 2:08 PM\nhttps://cdn.example/a.png\n\n" +
+		"ana — 3/5/2026 2:09 PM\ntwo\nlines"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
