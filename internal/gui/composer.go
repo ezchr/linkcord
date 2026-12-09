@@ -754,15 +754,16 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 										return pickerButton(gtx, &cs.emojiBtn, cs.emoji != nil && cs.emoji.tab == tabEmoji, emojiGlyph)
 									}),
-									// The apps, as Discord's last button: their commands,
-									// as typing / lists them.
+									// The apps, as Discord's last button: its App Launcher.
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 										if cs.appsBtn.Clicked(gtx) {
-											c.composer.SetText("/")
-											c.composer.SetCaret(1, 1)
-											gtxFocus(c)
+											c.toggleAppLauncher()
 										}
-										return svgButton(gtx, &cs.appsBtn, dcIconAppDirectory, colorMuted, colorHeader)
+										col := colorMuted
+										if c.launcher.open {
+											col = colorHeader
+										}
+										return svgButton(gtx, &cs.appsBtn, dcIconAppDirectory, col, colorHeader)
 									}),
 								)
 							})
@@ -1250,6 +1251,20 @@ func (c *chatView) layoutComposerPopups(gtx layout.Context) {
 		pgtx := gtx
 		pgtx.Constraints = layout.Exact(image.Pt(w, h))
 		drawAbove(gtx, pgtx, image.Pt(cs.paneX+cs.paneW-gtx.Dp(16)-w, bottom-gtx.Dp(8)), cs.emoji, c.layoutEmojiPicker)
+	}
+	if l := &c.launcher; l.open {
+		// As the picker: a click anywhere else closes it.
+		if l.backdrop.Clicked(gtx) {
+			l.open = false
+			return
+		}
+		l.backdrop.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Dimensions{Size: size}
+		})
+		w, h := min(gtx.Dp(440), cs.paneW-gtx.Dp(32)), min(gtx.Dp(520), bottom-gtx.Dp(60))
+		pgtx := gtx
+		pgtx.Constraints = layout.Exact(image.Pt(w, h))
+		drawAbove(gtx, pgtx, image.Pt(cs.paneX+cs.paneW-gtx.Dp(16)-w, bottom-gtx.Dp(8)), l, c.layoutAppLauncher)
 	}
 }
 

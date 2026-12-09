@@ -30,6 +30,7 @@ const (
 	userMenuMove
 	userMenuTimeout
 	userMenuInvite
+	userMenuApps
 )
 
 // userMenu is the menu of what can be done to a user, opened with a right
@@ -151,6 +152,11 @@ func (c *chatView) userMenuItems() []menuItem {
 		return c.timeoutItems()
 	case userMenuInvite:
 		return c.inviteItems()
+	case userMenuApps:
+		if ch := c.selChannel; ch != nil {
+			return c.menuAppItems(c.backItem("Apps"), c.commandsFor(ch).users, ch, discord.Snowflake(um.user.ID))
+		}
+		um.page = userMenuMain
 	}
 	u := c.u
 	id := um.user.ID
@@ -241,6 +247,13 @@ func (c *chatView) userMenuItems() []menuItem {
 			menuItem{text: "Mute", check: checked(u.voice.muted), act: stay(func() { u.toggleVoice(false); u.syncDemoVoice() })},
 			menuItem{text: "Deafen", check: checked(u.voice.deafened), act: stay(func() { u.toggleVoice(true); u.syncDemoVoice() })},
 		)
+	}
+
+	// The commands apps have for a user, as Discord's Apps.
+	if ch := c.selChannel; ch != nil && len(c.commandsFor(ch).users) > 0 {
+		items = append(items, menuItem{sep: true}, menuItem{text: "Apps", sub: true, act: sub(userMenuApps)})
+		// In a group of its own: what follows starts another.
+		voiceGroup = false
 	}
 
 	var social []menuItem

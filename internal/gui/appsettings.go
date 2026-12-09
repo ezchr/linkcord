@@ -62,6 +62,9 @@ type appSettings struct {
 	StreamClipMinutes int `json:"stream_clip_minutes,omitempty"`
 	// SoundboardMuted are those whose soundboard sounds are not played.
 	SoundboardMuted []discord.UserID `json:"soundboard_muted,omitempty"`
+	// RecentApps are the apps whose commands were used last, first the
+	// last, for the App Launcher's Recents.
+	RecentApps []discord.Snowflake `json:"recent_apps,omitempty"`
 	// RecentReactions are the emoji the user reacted with last, newest
 	// first, offered over a message as Discord's quick reactions.
 	RecentReactions []discord.Emoji `json:"recent_reactions,omitempty"`

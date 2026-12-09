@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"gioui.org/layout"
+
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
@@ -59,10 +61,32 @@ type cmdOption struct {
 }
 
 type cmdApp struct {
-	ID   discord.Snowflake `json:"id"`
-	Name string            `json:"name"`
-	Icon string            `json:"icon"`
+	ID          discord.Snowflake `json:"id"`
+	Name        string            `json:"name"`
+	Icon        string            `json:"icon"`
+	Description string            `json:"description"`
 }
+
+// iconURL is the app's icon, or "" for one without; px is how big it is
+// shown, up to which Discord sends it.
+func (a cmdApp) iconURL(px int) string {
+	if a.Icon == "" {
+		return ""
+	}
+	size := 64
+	if px > 64 {
+		size = 128
+	}
+	return fmt.Sprintf("https://cdn.discordapp.com/app-icons/%s/%s.png?size=%d", a.ID, a.Icon, size)
+}
+
+// Kinds of commands: typed after /, and Apps in a user's or a message's
+// menu.
+const (
+	cmdChat    = 1
+	cmdUser    = 2
+	cmdMessage = 3
+)
 
 // cmdEntry is one line of the commands list: a command, or one of its
 // subcommands, with the options typed after it.
@@ -79,8 +103,12 @@ func (e *cmdEntry) name() string { return strings.Join(e.path, " ") }
 // cmdIndex is the commands that can be used in a server or conversation.
 type cmdIndex struct {
 	entries []*cmdEntry
-	loading bool
-	err     string
+	// users and messages are the commands of the Apps of a user's and of
+	// a message's menu, and apps every app with commands, in order.
+	users, messages []*cmdEntry
+	apps            []cmdApp
+	loading         bool
+	err             string
 }
 
 // commandsFor is the command index of the open channel's server, or of the
@@ -100,25 +128,25 @@ func (c *chatView) commandsFor(ch *discord.Channel) *cmdIndex {
 	c.cmdIndexes[key] = ix
 	if c.demo {
 		ix.loading = false
-		ix.entries = demoCommands()
+		ix.entries, ix.users, ix.messages, ix.apps = demoCommands()
 		return ix
 	}
-	guild := ch.GuildID.IsValid()
 	go func() {
 		type index struct {
 			Applications []cmdApp          `json:"applications"`
 			Commands     []json.RawMessage `json:"application_commands"`
 		}
 		res, err := c.st.Client.RequestJSON[index]("GET", url)
-		if err == nil && guild {
-			// In a server, Discord also offers the commands of the apps the
-			// user added to their account, after the server's.
+		if err == nil {
+			// Discord also offers the commands of the apps the user added
+			// to their account, after the server's or conversation's.
 			if mine, err := c.st.Client.RequestJSON[index]("GET", api.EndpointMe+"/application-command-index"); err == nil {
 				res.Applications = append(res.Applications, mine.Applications...)
 				res.Commands = append(res.Commands, mine.Commands...)
 			}
 		}
-		var entries []*cmdEntry
+		var entries, users, messages []*cmdEntry
+		var order []cmdApp
 		if err == nil {
 			apps := make(map[discord.Snowflake]cmdApp)
 			for _, a := range res.Applications {
@@ -127,18 +155,33 @@ func (c *chatView) commandsFor(ch *discord.Channel) *cmdIndex {
 				}
 			}
 			seen := make(map[discord.Snowflake]bool)
+			used := make(map[discord.Snowflake]bool)
 			for _, raw := range res.Commands {
 				cmd := new(appCommand)
-				if json.Unmarshal(raw, cmd) != nil || cmd.Type != 1 || seen[cmd.ID] {
-					continue // only the slash commands, not the menus', once
+				if json.Unmarshal(raw, cmd) != nil || seen[cmd.ID] {
+					continue
 				}
 				seen[cmd.ID] = true
 				cmd.raw = raw
-				entries = append(entries, flattenCommand(cmd, apps[cmd.ApplicationID])...)
+				app := apps[cmd.ApplicationID]
+				switch cmd.Type {
+				case cmdChat:
+					entries = append(entries, flattenCommand(cmd, app)...)
+				case cmdUser:
+					users = append(users, &cmdEntry{cmd: cmd, path: []string{cmd.Name}, app: app})
+				case cmdMessage:
+					messages = append(messages, &cmdEntry{cmd: cmd, path: []string{cmd.Name}, app: app})
+				default:
+					continue
+				}
+				if !used[app.ID] {
+					used[app.ID] = true
+					order = append(order, app)
+				}
 			}
 		}
 		c.u.post(func() {
-			ix.loading, ix.entries = false, entries
+			ix.loading, ix.entries, ix.users, ix.messages, ix.apps = false, entries, users, messages, order
 			if err != nil {
 				ix.err = err.Error()
 				// Asked again next time.
@@ -150,10 +193,11 @@ func (c *chatView) commandsFor(ch *discord.Channel) *cmdIndex {
 	return ix
 }
 
-// demoCommands are the demo's slash commands, of two apps, to see the list.
-func demoCommands() []*cmdEntry {
-	music := cmdApp{ID: 501, Name: "Music Bot"}
-	stats := cmdApp{ID: 502, Name: "Stats bot"}
+// demoCommands are the demo's commands, of two apps, to see the lists: those
+// typed after /, the users' and the messages'.
+func demoCommands() (chat, users, messages []*cmdEntry, apps []cmdApp) {
+	music := cmdApp{ID: 501, Name: "Music Bot", Description: "Plays songs in your voice channel."}
+	stats := cmdApp{ID: 502, Name: "Stats bot", Description: "How your server is doing, in numbers."}
 	cmd := func(app cmdApp, id discord.Snowflake, name, desc string, opts ...cmdOption) []*cmdEntry {
 		return flattenCommand(&appCommand{ID: id, ApplicationID: app.ID, Type: 1, Name: name, Description: desc, Options: opts}, app)
 	}
@@ -163,7 +207,12 @@ func demoCommands() []*cmdEntry {
 	out = append(out, cmd(music, 603, "skip", "Skip the song playing", cmdOption{Type: optInteger, Name: "count"})...)
 	out = append(out, cmd(stats, 604, "stats", "How the server did this week", cmdOption{Type: optUser, Name: "member"}, cmdOption{Type: optChannel, Name: "channel"})...)
 	out = append(out, cmd(stats, 605, "top", "The most active members")...)
-	return out
+	menu := func(app cmdApp, id discord.Snowflake, kind int, name string) *cmdEntry {
+		return &cmdEntry{cmd: &appCommand{ID: id, ApplicationID: app.ID, Type: kind, Name: name}, path: []string{name}, app: app}
+	}
+	users = []*cmdEntry{menu(stats, 606, cmdUser, "User Stats")}
+	messages = []*cmdEntry{menu(music, 607, cmdMessage, "Add to Queue"), menu(stats, 608, cmdMessage, "Count Words")}
+	return out, users, messages, []cmdApp{music, stats}
 }
 
 // flattenCommand makes a line for the command, or one for each of its
@@ -391,7 +440,63 @@ func (c *chatView) optionValue(o cmdOption, v string) (any, error) {
 
 // sendCommand runs the command e with what follows it, as an interaction,
 // as Discord's client does on Enter.
+// sendMenuCommand runs a command of the Apps of a user's or a message's
+// menu on target, as Discord's client does.
+func (c *chatView) sendMenuCommand(e *cmdEntry, ch *discord.Channel, target discord.Snowflake) {
+	if ch == nil {
+		return
+	}
+	c.noteAppUsed(e.app.ID)
+	if c.demo {
+		c.showNotice(e.app.Name + ": " + e.cmd.Name)
+		return
+	}
+	data := map[string]any{
+		"version":             e.cmd.Version,
+		"id":                  e.cmd.ID.String(),
+		"name":                e.cmd.Name,
+		"type":                e.cmd.Type,
+		"target_id":           target.String(),
+		"options":             []any{},
+		"application_command": e.cmd.raw,
+		"attachments":         []any{},
+	}
+	if e.cmd.GuildID.IsValid() {
+		data["guild_id"] = e.cmd.GuildID.String()
+	}
+	body := map[string]any{
+		"type":               2,
+		"application_id":     e.cmd.ApplicationID.String(),
+		"channel_id":         ch.ID.String(),
+		"session_id":         c.inter.sessionID,
+		"nonce":              newNonce(),
+		"data":               data,
+		"analytics_location": "context_menu",
+	}
+	if ch.GuildID.IsValid() {
+		body["guild_id"] = ch.GuildID.String()
+	}
+	go func() {
+		if err := c.st.Client.FastRequest("POST", api.Endpoint+"interactions", httputil.WithJSONBody(body)); err != nil {
+			c.u.post(func() { c.showNotice("Could not run " + e.cmd.Name + ": " + err.Error()) })
+		}
+	}()
+}
+
+// menuAppItems are the Apps page of a user's or a message's menu: each
+// command with its app's icon, as Discord's, under back.
+func (c *chatView) menuAppItems(back menuItem, cmds []*cmdEntry, ch *discord.Channel, target discord.Snowflake) []menuItem {
+	items := []menuItem{back}
+	for _, e := range cmds {
+		items = append(items, menuItem{key: "app" + e.cmd.ID.String(), text: e.cmd.Name, lead: func(gtx layout.Context) layout.Dimensions {
+			return c.u.picture(gtx, e.app.iconURL(18), 18, colorFor(uint64(e.app.ID)), e.app.Name, -1)
+		}, act: func() { c.sendMenuCommand(e, ch, target) }})
+	}
+	return items
+}
+
 func (c *chatView) sendCommand(e *cmdEntry, rest string) {
+	c.noteAppUsed(e.app.ID)
 	ch := c.selChannel
 	opts, err := c.commandOptions(e, rest)
 	if err != nil {

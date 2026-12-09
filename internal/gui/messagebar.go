@@ -205,6 +205,23 @@ func (c *chatView) openMessageMenu(m discord.Message) {
 		acts = append(acts, menuItem{text: "Create Thread", lead: dcMenuIcon(dcIconThreads, colorText), act: func() { c.openCreateThread(*ch, &m) }})
 	}
 	group(acts...)
+	// The commands apps have for a message, as Discord's Apps, after what
+	// can be done with it; their list may come after the menu opens.
+	appsAt, appsPage := len(items), false
+	var appCmds []*cmdEntry
+	if ch != nil && !gone {
+		appCmds = c.commandsFor(ch).messages
+	}
+	appsItem := func() menuItem {
+		return menuItem{key: "apps", text: "Apps", sub: true, lead: dcMenuIcon(dcIconAppDirectory, colorText), act: func() {
+			appsPage = true
+			c.menu.stay = true
+			c.menu.list.Position = layout.Position{}
+		}}
+	}
+	if len(appCmds) > 0 {
+		items = slices.Insert(items, appsAt, appsItem())
+	}
 	var more []menuItem
 	if !gone && isRegular(m) && c.canPin() {
 		pin := "Pin Message"
@@ -254,7 +271,23 @@ func (c *chatView) openMessageMenu(m discord.Message) {
 	if len(items) == 0 {
 		return
 	}
-	c.openMenu(c.pointerAt, 240, func() []menuItem { return items })
+	c.openMenu(c.pointerAt, 240, func() []menuItem {
+		if ch != nil && !gone && appCmds == nil {
+			if cmds := c.commandsFor(ch).messages; len(cmds) > 0 {
+				appCmds = cmds
+				items = slices.Insert(items, appsAt, appsItem())
+			}
+		}
+		if appsPage {
+			back := menuItem{key: "back", text: "Apps", back: true, act: func() {
+				appsPage = false
+				c.menu.stay = true
+				c.menu.list.Position = layout.Position{}
+			}}
+			return c.menuAppItems(back, appCmds, ch, discord.Snowflake(m.ID))
+		}
+		return items
+	})
 }
 
 // layoutMenuReactions is the row of quick reactions at the top of a

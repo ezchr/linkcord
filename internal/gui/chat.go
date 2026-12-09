@@ -345,6 +345,8 @@ type chatView struct {
 	// comp is the box to write, and focusComposer asks to give it the
 	// keyboard focus on the next frame.
 	comp          composerState
+	// launcher is the App Launcher of the box's apps button.
+	launcher appLauncher
 	focusComposer bool
 
 	// viewer shows a picture over everything, if open.
