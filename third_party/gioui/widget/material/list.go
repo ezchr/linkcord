@@ -182,7 +182,8 @@ func (s ScrollbarStyle) layout(gtx layout.Context, axis layout.Axis, viewportSta
 			defer pointerArea.Push(gtx.Ops).Pop()
 			s.Scrollbar.AddTrack(gtx.Ops)
 
-			paint.FillShape(gtx.Ops, s.Track.Color, clip.Rect(area).Op())
+			// Round as the indicator, as browsers draw a track.
+			paint.FillShape(gtx.Ops, s.Track.Color, clip.UniformRRect(area, gtx.Dp(s.Indicator.CornerRadius)).Op(gtx.Ops))
 			return layout.Dimensions{Size: gtx.Constraints.Min}
 		},
 		func(gtx layout.Context) layout.Dimensions {

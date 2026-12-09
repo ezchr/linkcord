@@ -121,6 +121,10 @@ type Scroll struct {
 	last      int
 	// Leftover scroll.
 	scroll float32
+	// pending is a mouse wheel's scroll still to go, eased in over a few
+	// frames as browsers scroll, and lastTick the frame it last moved.
+	pending  float32
+	lastTick time.Time
 }
 
 type ScrollState uint8
@@ -259,6 +263,7 @@ func (s *Scroll) Add(ops *op.Ops) {
 // Stop any remaining fling movement.
 func (s *Scroll) Stop() {
 	s.flinger = fling.Animation{}
+	s.pending = 0
 }
 
 // Update state and report the scroll distance along axis.
@@ -308,14 +313,22 @@ func (s *Scroll) Update(cfg unit.Metric, q input.Source, t time.Time, axis Axis,
 		case pointer.Cancel:
 			s.dragging = false
 		case pointer.Scroll:
+			var d float32
 			switch axis {
 			case Horizontal:
-				s.scroll += e.Scroll.X
+				d = e.Scroll.X
 			case Vertical:
-				s.scroll += e.Scroll.Y
+				d = e.Scroll.Y
 			case Both:
-				s.scroll += e.Scroll.X + e.Scroll.Y
+				d = e.Scroll.X + e.Scroll.Y
 			}
+			// A mouse wheel's notches, 120 each, go 100 dp as in
+			// Chromium, smoothly; a touchpad's small steps as they come.
+			if e.Source == pointer.Mouse && d != 0 && math.Mod(math.Abs(float64(d)), 120) == 0 {
+				s.pending += d / 120 * float32(cfg.Dp(100))
+				break
+			}
+			s.scroll += d
 			iscroll := int(s.scroll)
 			s.scroll -= float32(iscroll)
 			total += iscroll
@@ -337,6 +350,26 @@ func (s *Scroll) Update(cfg unit.Metric, q input.Source, t time.Time, axis Axis,
 				total += dist
 			}
 		}
+	}
+	if s.pending != 0 {
+		dt := 16 * time.Millisecond
+		if !s.lastTick.IsZero() && t.Sub(s.lastTick) > 0 && t.Sub(s.lastTick) < 100*time.Millisecond {
+			dt = t.Sub(s.lastTick)
+		}
+		s.lastTick = t
+		// Most of the way in about 150 ms.
+		step := s.pending * float32(1-math.Exp(-dt.Seconds()/0.05))
+		if math.Abs(float64(s.pending)) < 1 {
+			step = s.pending
+		}
+		s.pending -= step
+		s.scroll += step
+		iscroll := int(s.scroll)
+		s.scroll -= float32(iscroll)
+		total += iscroll
+		q.Execute(op.InvalidateCmd{})
+	} else {
+		s.lastTick = time.Time{}
 	}
 	total += s.flinger.Tick(t)
 	if s.flinger.Active() {

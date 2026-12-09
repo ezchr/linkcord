@@ -220,7 +220,7 @@ func (c *chatView) layoutHistory(gtx layout.Context) layout.Dimensions {
 	}
 	// The first element is the top of the history: a spinner while older
 	// messages load, or the start of the conversation.
-	dims := listLayout(gtx, th, &c.messageList, len(c.messages)+1, func(gtx layout.Context, i int) layout.Dimensions {
+	dims := chatListLayout(gtx, th, &c.messageList, len(c.messages)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		if i == 0 {
 			return c.layoutHistoryTop(gtx)
 		}
@@ -1465,6 +1465,24 @@ func offset(gtx layout.Context, x, y int) op.TransformStack {
 }
 
 // listLayout lays out a list with a thin scrollbar that only shows over it.
+// chatListLayout is the list of messages, with the scrollbar of Discord's
+// chat: an 8 wide round thumb on a dark track beside the messages, in the
+// colors of its Darker theme.
+func chatListLayout(gtx layout.Context, th *material.Theme, l *widget.List, n int, w layout.ListElement) layout.Dimensions {
+	ls := material.List(th, l)
+	ls.AnchorStrategy = material.Occupy
+	ls.Track.Color = rgb(0x0e0e10)
+	ls.Track.MinorPadding, ls.Track.MajorPadding = 0, 0
+	ls.Indicator.Color = rgb(0x5e616b)
+	ls.Indicator.HoverColor = rgb(0x74777f)
+	ls.Indicator.MinorWidth = unit.Dp(8)
+	ls.Indicator.CornerRadius = unit.Dp(4)
+	ls.Indicator.MajorMinLen = unit.Dp(40)
+	return layout.Inset{Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return ls.Layout(gtx, n, w)
+	})
+}
+
 func listLayout(gtx layout.Context, th *material.Theme, l *widget.List, n int, w layout.ListElement) layout.Dimensions {
 	ls := material.List(th, l)
 	ls.AnchorStrategy = material.Overlay
