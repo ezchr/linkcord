@@ -172,6 +172,8 @@ type SpanStyle struct {
 	Size           unit.Sp
 	Color          color.NRGBA
 	Content        string
+	// Background is drawn under the span, as a mention's.
+	Background     color.NRGBA
 	Interactive    bool
 	metadata       map[string]interface{}
 	interactiveIdx int
@@ -262,10 +264,11 @@ func (t TextStyle) Layout(gtx layout.Context) layout.Dimensions {
 			numInteractive++
 		}
 		styles[i] = styledtext.SpanStyle{
-			Font:    st.Font,
-			Size:    st.Size,
-			Color:   st.Color,
-			Content: st.Content,
+			Font:       st.Font,
+			Size:       st.Size,
+			Color:      st.Color,
+			Content:    st.Content,
+			Background: st.Background,
 		}
 	}
 	t.State.resize(numInteractive)

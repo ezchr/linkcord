@@ -231,6 +231,13 @@ func (c *chatView) inlineSpans(s string, m discord.Message, base richtext.SpanSt
 		spans = append(spans, sp)
 	}
 
+	// mentionBack puts Discord's background under the mention just added,
+	// not under a hidden spoiler.
+	mentionBack := func(col colorT) {
+		if n := len(spans); n > 0 && !(st.spoiler && !revealed) {
+			spans[n-1].Background = col
+		}
+	}
 	for i := 0; i < len(s); {
 		rest := s[i:]
 		// A backslash shows the next character as is.
@@ -247,16 +254,20 @@ func (c *chatView) inlineSpans(s string, m discord.Message, base richtext.SpanSt
 					uid := discord.UserID(id)
 					name := c.mentionName(guildID, uid, m)
 					special("@"+name, colorMention, metaUser, mt[1], false)
+					mentionBack(colorMentionB)
 				case mt[2] != "":
 					id, _ := discord.ParseSnowflake(mt[2])
-					name, col := "@rol", colorMention
+					name, col, back := "@rol", colorMention, colorMentionB
 					if r, err := c.st.Cabinet.Role(guildID, discord.RoleID(id)); err == nil {
 						name = "@" + r.Name
 						if r.Color != 0 {
+							// As Discord's: the role's color, on it at 10%.
 							col = rgb(uint32(r.Color))
+							back = withAlpha(col, 0x1a)
 						}
 					}
 					special(name, col, "", "", false)
+					mentionBack(back)
 				case mt[3] != "":
 					id, _ := discord.ParseSnowflake(mt[3])
 					name := "#canal"
@@ -264,6 +275,7 @@ func (c *chatView) inlineSpans(s string, m discord.Message, base richtext.SpanSt
 						name = "#" + ch.Name
 					}
 					special(name, colorMention, "", "", false)
+					mentionBack(colorMentionB)
 				case mt[4] != "":
 					flush()
 					// A transparent letter makes room in the line for the

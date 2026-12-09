@@ -9,6 +9,7 @@ import (
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
@@ -21,6 +22,9 @@ type SpanStyle struct {
 	Size    unit.Sp
 	Color   color.NRGBA
 	Content string
+	// Background, if not transparent, is drawn under the span, rounded and
+	// a little wider, as a mention's.
+	Background color.NRGBA
 
 	idx int
 	// rune is where the content starts in the content of the span that
@@ -56,6 +60,11 @@ type spanShape struct {
 
 // Layout renders the span using the provided text shaping.
 func (ss SpanStyle) Layout(gtx layout.Context, shape spanShape) layout.Dimensions {
+	if ss.Background.A > 0 {
+		pad := gtx.Dp(2)
+		r := image.Rectangle{Min: image.Pt(-pad, 0), Max: image.Pt(shape.size.X+pad, shape.size.Y)}.Add(shape.offset)
+		paint.FillShape(gtx.Ops, ss.Background, clip.UniformRRect(r, gtx.Dp(3)).Op(gtx.Ops))
+	}
 	paint.ColorOp{Color: ss.Color}.Add(gtx.Ops)
 	defer op.Offset(shape.offset).Push(gtx.Ops).Pop()
 	shape.call.Add(gtx.Ops)
