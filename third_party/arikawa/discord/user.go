@@ -267,6 +267,9 @@ type Activity struct {
 	// Undocumented fields
 	SyncID    string `json:"sync_id,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
+	// StatusDisplayType is which text shows in a short status: 0 the
+	// name, 1 the state, 2 the details; nil for the default.
+	StatusDisplayType *int `json:"status_display_type,omitempty"`
 	// Buttons are the labels of the activity's buttons, whose links are in
 	// Metadata.
 	Buttons  []string          `json:"buttons,omitempty"`

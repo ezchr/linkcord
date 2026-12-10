@@ -226,11 +226,29 @@ func (c *chatView) layoutMembers(gtx layout.Context) layout.Dimensions {
 	if len(c.memberRows) == 0 {
 		return layout.UniformInset(unit.Dp(16)).Layout(gtx, label(th, 13, colorMuted, "Loading members…").Layout)
 	}
-	dims := listLayout(gtx, th, &c.memberList, len(c.memberRows), func(gtx layout.Context, i int) layout.Dimensions {
+	// As Discord's: the Activity section first, in the same list.
+	ch := c.selChannel
+	now := gtx.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	feedRows := c.memberFeedRows(ch, now)
+	nf := len(feedRows)
+	var feedSeen []discord.Snowflake
+	dims := listLayout(gtx, th, &c.memberList, nf+len(c.memberRows), func(gtx layout.Context, i int) layout.Dimensions {
+		if i < nf {
+			fr := feedRows[i]
+			if fr.header {
+				return c.layoutFeedHeader(gtx, ch, c.feedCount(ch, now), i == 0)
+			}
+			feedSeen = append(feedSeen, fr.entry.ID)
+			return c.layoutFeedCard(gtx, ch, fr.entry, now)
+		}
+		i -= nf
 		r := c.memberRows[i]
 		if r.member == nil {
 			top := unit.Dp(20)
-			if i == 0 {
+			if i == 0 && nf == 0 {
 				top = 16
 			}
 			// As Discord's: the role's icon, then its name as written.
@@ -312,17 +330,10 @@ func (c *chatView) layoutMembers(gtx layout.Context) layout.Dimensions {
 							})
 						})}
 						if !offline {
-							if line := activityLine(presence); line != "" {
+							// As Discord's: what they do, then their custom status.
+							if sub, ok := c.memberSubtext(guildID, m.User, presence); ok {
 								rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return layoutActivityLine(gtx, th, presence, line)
-								}))
-							} else if c.inVoice(guildID, m.User.ID) {
-								rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-										layout.Rigid(func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconVoice, 12, colorGreen) }),
-										layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-										layout.Flexed(1, oneLine(label(th, 12, colorMuted, "In voice channel")).Layout),
-									)
+									return c.layoutMemberSubtext(gtx, sub)
 								}))
 							}
 						}
@@ -332,9 +343,12 @@ func (c *chatView) layoutMembers(gtx layout.Context) layout.Dimensions {
 			})
 		})
 	})
+	if nf > 0 {
+		c.noteFeedShown(ch.ID, now, feedSeen, true)
+	}
 	// Ask for the members below the ones shown before they are reached.
 	pos := c.memberList.Position
-	c.requestMembers(member.ChunkFromIndex(pos.First+pos.Count) + 1)
+	c.requestMembers(member.ChunkFromIndex(max(pos.First+pos.Count-nf, 0)) + 1)
 	return dims
 }
 
