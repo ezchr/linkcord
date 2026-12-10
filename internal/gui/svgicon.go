@@ -11,6 +11,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 )
 
 // svgIcon is an icon drawn from SVG paths on a 24 by 24 grid, as Discord
@@ -20,6 +21,9 @@ type svgIcon struct {
 	once  sync.Once
 	// shapes are the paths read, each a list of closed outlines.
 	shapes [][]svgSub
+	// mat is a Material icon drawn instead, for the few things of
+	// Linkcord's own that Discord has no icon for (see mustIcon).
+	mat *widget.Icon
 }
 
 // svgPath is the d attribute of an SVG path, and whether it is filled by
@@ -38,8 +42,16 @@ type svgSub struct {
 
 // Layout draws the icon size dp wide and high in col.
 func (ic *svgIcon) Layout(gtx layout.Context, size unit.Dp, col colorT) layout.Dimensions {
+	return ic.layoutPx(gtx, gtx.Dp(size), col)
+}
+
+// layoutPx draws the icon px pixels wide and high in col.
+func (ic *svgIcon) layoutPx(gtx layout.Context, px int, col colorT) layout.Dimensions {
+	if ic.mat != nil {
+		gtx.Constraints = layout.Exact(image.Pt(px, px))
+		return ic.mat.Layout(gtx, col)
+	}
 	ic.once.Do(ic.parse)
-	px := gtx.Dp(size)
 	k := float32(px) / 24
 	for _, subs := range ic.shapes {
 		var p clip.Path
