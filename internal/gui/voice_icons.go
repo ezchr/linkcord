@@ -12,27 +12,29 @@ import (
 	"github.com/ayn2op/arikawa/v3/discord"
 )
 
-// voiceStateIcons are the mute and deafen icons of a voice state, as on
-// Discord, Discord's own icons: gray when the person did it themselves, red
-// when the server did. Deafened, they show both: the microphone, which
-// deafening mutes, and the headset.
+// voiceStateIcons are the mute and deafen icons of a voice state on a tile
+// of the call, as on Discord: white when the person did it themselves, red
+// with the Deny icons when the server did. Deafened, they show both: the
+// microphone, which deafening mutes, and the headset.
 func voiceStateIcons(gtx layout.Context, vs discord.VoiceState, size unit.Dp) layout.Dimensions {
 	type mark struct {
 		ic  *svgIcon
 		col colorT
 	}
 	var marks []mark
+	// As in the channel list and Discord's call: what the server did in
+	// red with its Deny icons, what the user did in white.
 	switch {
 	case vs.Mute:
-		marks = append(marks, mark{dcIconStateMuted, colorRed})
-	case vs.SelfMute || vs.SelfDeaf:
-		marks = append(marks, mark{dcIconStateMuted, colorMuted})
+		marks = append(marks, mark{dcIconMicrophoneDeny, colorRed})
+	case vs.SelfMute || vs.SelfDeaf || vs.Suppress:
+		marks = append(marks, mark{dcIconStateMuted, colorHeader})
 	}
 	switch {
 	case vs.Deaf:
-		marks = append(marks, mark{dcIconStateDeafened, colorRed})
+		marks = append(marks, mark{dcIconHeadphonesDeny, colorRed})
 	case vs.SelfDeaf:
-		marks = append(marks, mark{dcIconStateDeafened, colorMuted})
+		marks = append(marks, mark{dcIconStateDeafened, colorHeader})
 	}
 	var children []layout.FlexChild
 	for i, m := range marks {
