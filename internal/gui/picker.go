@@ -551,15 +551,24 @@ func (c *chatView) stickerBody(gtx layout.Context, p *emojiPicker) (layout.Widge
 						}
 						pad := gtx.Dp(6)
 						in := sz.Sub(image.Pt(2*pad, 2*pad))
-						if raw := stickerMediaURL(s); raw != "" {
-							if img := c.u.images.frame(gtx, mediaURL("", raw, in.X, in.Y), in.X); img != nil {
-								t := op.Offset(image.Pt(pad, pad)).Push(gtx.Ops)
-								igtx := gtx
-								igtx.Constraints = layout.Exact(in)
-								widget.Image{Src: *img, Fit: widget.Contain}.Layout(igtx)
-								t.Pop()
-							}
+						// A sticker without a picture, or whose Lottie
+						// animation failed, shows its name.
+						var img *paint.ImageOp
+						named := false
+						if lottieURL := lottieStickerURL(s); lottieURL != "" {
+							img, named = lottieStickers.frame(gtx, c.u, lottieURL, in.X)
+						} else if raw := stickerMediaURL(s); raw != "" {
+							img = c.u.images.frame(gtx, mediaURL("", raw, in.X, in.Y), in.X)
 						} else {
+							named = true
+						}
+						if img != nil {
+							t := op.Offset(image.Pt(pad, pad)).Push(gtx.Ops)
+							igtx := gtx
+							igtx.Constraints = layout.Exact(in)
+							widget.Image{Src: *img, Fit: widget.Contain}.Layout(igtx)
+							t.Pop()
+						} else if named {
 							igtx := gtx
 							igtx.Constraints = layout.Exact(sz)
 							layout.Center.Layout(igtx, label(th, 11, colorMuted, s.Name).Layout)

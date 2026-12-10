@@ -227,24 +227,37 @@ func stickerMediaURL(s discord.StickerItem) string {
 }
 
 func (c *chatView) layoutSticker(gtx layout.Context, s discord.StickerItem) layout.Dimensions {
-	raw := stickerMediaURL(s)
-	if raw == "" {
-		target := ""
-		if s.ID.IsValid() && s.FormatType == discord.StickerFormatLottie {
-			target = "https://cdn.discordapp.com/stickers/" + s.ID.String() + ".json"
-		}
-		return c.layoutMediaFallback(gtx, "Sticker: "+s.Name, "Preview unavailable", target)
-	}
 	d := min(gtx.Constraints.Max.X, gtx.Dp(160))
-	source := mediaURL("", raw, d, d)
-	img := c.u.images.frame(gtx, source, d)
-	if c.u.images.failed(source, d) {
-		return c.layoutMediaFallback(gtx, "Sticker: "+s.Name, "Could not load · click to open", raw)
+	raw := stickerMediaURL(s)
+	var img *paint.ImageOp
+	var source string
+	switch lottieURL := lottieStickerURL(s); {
+	case lottieURL != "":
+		// Discord's own stickers are Lottie animations, drawn here.
+		raw = lottieURL
+		var failed bool
+		img, failed = lottieStickers.frame(gtx, c.u, raw, d)
+		if failed {
+			return c.layoutMediaFallback(gtx, "Sticker: "+s.Name, "Could not load · click to open", raw)
+		}
+	case raw == "":
+		return c.layoutMediaFallback(gtx, "Sticker: "+s.Name, "Preview unavailable", "")
+	default:
+		source = mediaURL("", raw, d, d)
+		img = c.u.images.frame(gtx, source, d)
+		if c.u.images.failed(source, d) {
+			return c.layoutMediaFallback(gtx, "Sticker: "+s.Name, "Could not load · click to open", raw)
+		}
 	}
 	cl := c.linkClick("sticker:" + s.ID.String())
 	if cl.Clicked(gtx) {
-		// As on Discord, its card: what it is and where it is from.
-		c.openStickerCard(s, raw)
+		// As on Discord, its card: what it is and where it is from. The
+		// card draws pictures, which a Lottie sticker has none of.
+		picture := raw
+		if source == "" {
+			picture = ""
+		}
+		c.openStickerCard(s, picture)
 	}
 	return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
