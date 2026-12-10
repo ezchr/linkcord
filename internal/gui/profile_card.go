@@ -30,7 +30,7 @@ import (
 
 // The icons before the time of a song or a show, as Discord's.
 var (
-	iconProfileMusic = mustIcon(icons.ImageMusicNote)
+	iconProfileMusic = dcIconMusic
 	iconProfileTV    = mustIcon(icons.HardwareTV)
 )
 
@@ -363,7 +363,7 @@ func (c *chatView) layoutPopoutHeader(gtx layout.Context, p *profileView, user d
 	if !p.panel {
 		s := gtx.Dp(32)
 		x := width - s - gtx.Dp(12) + inset
-		round := func(click *widget.Clickable, ic *widget.Icon, col colorT) {
+		round := func(click *widget.Clickable, ic *svgIcon, col colorT) {
 			t := op.Offset(image.Pt(x, gtx.Dp(8))).Push(gtx.Ops)
 			bgtx := gtx
 			bgtx.Constraints = layout.Exact(image.Pt(s, s))
