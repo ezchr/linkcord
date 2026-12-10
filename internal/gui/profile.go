@@ -220,6 +220,10 @@ type profileView struct {
 	roleAdd    widget.Clickable
 	// emojiBtn is the emoji button of the box to message them.
 	emojiBtn widget.Clickable
+	// editing shows the Edit Profile window, as Discord's, with editor
+	// its state.
+	editing bool
+	editor  profileEditor
 }
 
 // openProfile shows the card of user, as a member of guildID if valid.
@@ -364,10 +368,7 @@ func (c *chatView) updateProfile(gtx layout.Context) {
 		return
 	}
 	if p.editBtn.Clicked(gtx) {
-		c.profile = nil
-		c.openSettings()
-		c.showSettingsPage(pageProfiles)
-		return
+		c.editProfile(p)
 	}
 	if p.switchBtn.Clicked(gtx) {
 		c.openSwitchAccount()
@@ -510,6 +511,10 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 	})
 
 	margin := gtx.Dp(12)
+	if p.editing {
+		c.layoutProfileEditor(gtx, p, size)
+		return layout.Dimensions{Size: size}
+	}
 	if p.full() {
 		c.layoutFullProfile(gtx, p, size)
 		return layout.Dimensions{Size: size}
@@ -1096,7 +1101,11 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 				section(func(gtx layout.Context) layout.Dimensions { return c.layoutConnections(gtx, p, d.ConnectedAccounts) }),
 			)
 		}
+		// In the Edit Profile window they are the Board tab's.
 		for _, w := range gameWidgets(d.Widgets) {
+			if p.editing {
+				break
+			}
 			children = append(children,
 				layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 				section(func(gtx layout.Context) layout.Dimensions { return c.layoutProfileGames(gtx, w) }),
