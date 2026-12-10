@@ -1410,11 +1410,39 @@ func (c *chatView) systemText(m discord.Message) string {
 		return c.boostText(name, m)
 	case discord.ChannelFollowAddMessage:
 		return "→ " + name + tr(" added ") + m.Content + tr(" to this channel. Its most important updates will show up here.")
+	case friendRequestAcceptedMessage:
+		return c.friendAcceptedText(m)
 	}
 	if m.Content != "" {
 		return name + ": " + c.renderContent(m)
 	}
 	return name + " performed an action Linkcord cannot display yet."
+}
+
+// friendRequestAcceptedMessage is the message a DM gets when one of the two
+// accepts the other's friend request, which Discord's API documentation
+// does not list (see discord-study, docs/02-messages-and-notifications.md).
+const friendRequestAcceptedMessage discord.MessageType = 67
+
+// friendAcceptedText is a friend request accepted, as Discord writes it: the
+// one who did not accept is named, and the content is the note sent with
+// the request, if any.
+func (c *chatView) friendAcceptedText(m discord.Message) string {
+	other := "User"
+	if ch := c.selChannel; ch != nil && len(ch.DMRecipients) == 1 {
+		other = c.dmName(*ch)
+	}
+	mine := m.Author.ID == c.me.ID
+	note := m.Content
+	switch {
+	case mine && note != "":
+		return "✓ " + fmt.Sprintf(tr("You accepted %s's friend request. They said: %s"), other, note)
+	case mine:
+		return "✓ " + fmt.Sprintf(tr("You accepted %s's friend request."), other)
+	case note != "":
+		return "✓ " + fmt.Sprintf(tr("%s accepted your friend request. You said: %s"), other, note)
+	}
+	return "✓ " + fmt.Sprintf(tr("%s accepted your friend request."), other)
 }
 
 // isBoost reports whether m is Discord's message of a member boosting the
