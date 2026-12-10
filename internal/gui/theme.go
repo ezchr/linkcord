@@ -32,6 +32,10 @@ var (
 	colorHeader   = rgb(0xfbfbfb)
 	colorAccent   = rgb(0x5865f2)
 	colorGreen    = rgb(0x23a55a)
+	// colorPositive is Discord's positive green (--text-feedback-positive):
+	// the icon of a voice channel with people in it, and how long they have
+	// talked.
+	colorPositive = rgb(0x5eb479)
 	// colorGreenButton is the green of filled buttons, such as Add Friend.
 	colorGreenButton = rgb(0x248046)
 	// colorBoost is the pink of server boosts, and colorBoostChip the purple

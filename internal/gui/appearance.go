@@ -54,6 +54,7 @@ var themeGroups = []themeGroup{
 	}},
 	{"STATUS AND BUTTONS", []themeColor{
 		{"green", "Online and Speaking", "Online status, the speaking ring and switches turned on.", &colorGreen},
+		{"positive", "Voice Activity", "Voice channels with people in them, and how long they have talked.", &colorPositive},
 		{"greenButton", "Green Buttons", "Such as Add Friend, and the screen being shared.", &colorGreenButton},
 		{"secondaryButton", "Gray Buttons", "Secondary buttons, and switches turned off.", &colorSecondaryButton},
 		{"red", "Red", "Danger, muted, live and mention counts.", &colorRed},
@@ -88,6 +89,7 @@ var themePresets = []themePreset{
 	{"classic", "Discord Classic", map[string]uint32{
 		"servers": 0x202225, "sidebar": 0x2f3136, "panel": 0x292b2f, "chat": 0x36393f, "input": 0x40444b,
 		"popup": 0x18191c, "menu": 0x18191c, "code": 0x2f3136, "hover": 0x34373c, "selected": 0x42464d,
+		"positive": 0x7ecb94,
 	}},
 	{"amoled", "AMOLED Black", map[string]uint32{
 		"servers": 0x000000, "sidebar": 0x050505, "panel": 0x000000, "chat": 0x000000, "input": 0x141414,
@@ -98,6 +100,7 @@ var themePresets = []themePreset{
 		"popup": 0xffffff, "menu": 0xffffff, "code": 0xf2f3f5, "hover": 0xe0e1e5, "selected": 0xd4d7dc,
 		"header": 0x060607, "text": 0x313338, "muted": 0x5c5e66, "channel": 0x5c5e66, "link": 0x006ce7,
 		"mention": 0x505cdc, "mentionBg": 0xdee0fc, "secondaryButton": 0x6d6f78, "offline": 0x80848e,
+		"positive": 0x01713a,
 	}},
 	{"midnight", "Midnight Blue", map[string]uint32{
 		"servers": 0x0b0f19, "sidebar": 0x111827, "panel": 0x0d1320, "chat": 0x161e2e, "input": 0x1f2937,
