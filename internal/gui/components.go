@@ -23,12 +23,11 @@ import (
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconCollapse = mustIcon(icons.NavigationExpandLess)
-	iconVisible  = mustIcon(icons.ActionVisibility)
+	iconCollapse = dcIconChevronUp
+	iconVisible  = dcIconEye
 )
 
 // Interaction types that a user sends.

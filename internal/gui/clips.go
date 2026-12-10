@@ -19,12 +19,11 @@ import (
 	"gioui.org/widget/material"
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ezchr/linkcord/internal/voice"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconClip = mustIcon(icons.ContentContentCut)
-	iconStop = mustIcon(icons.AVStop)
+	iconClip = dcIconClips
+	iconStop = dcIconStop
 )
 
 // clipLengths are how long a clip can be, as offered.

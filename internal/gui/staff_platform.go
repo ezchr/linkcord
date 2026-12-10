@@ -10,9 +10,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // Beside names: where someone is connected from, as Vencord's
@@ -20,16 +18,16 @@ import (
 // as BetterDiscord's StaffTag does.
 
 var (
-	iconDesktop = mustIcon(icons.HardwareDesktopWindows)
-	iconMobile  = mustIcon(icons.HardwareSmartphone)
-	iconWeb     = mustIcon(icons.SocialPublic)
-	iconConsole = mustIcon(icons.HardwareVideogameAsset)
+	iconDesktop = dcIconDesktop
+	iconMobile  = dcIconMobile
+	iconWeb     = dcIconWeb
+	iconConsole = dcIconGameController
 )
 
 // platformIcon is a platform someone is connected from, with their status
 // on it.
 type platformIcon struct {
-	icon   *widget.Icon
+	icon   *svgIcon
 	status discord.Status
 }
 

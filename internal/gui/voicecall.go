@@ -22,17 +22,16 @@ import (
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
 	"github.com/ezchr/linkcord/internal/voice"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconCamera     = mustIcon(icons.AVVideocam)
-	iconScreen     = mustIcon(icons.CommunicationScreenShare)
-	iconActivity   = mustIcon(icons.HardwareGamepad)
-	iconSoundboard = mustIcon(icons.ImageMusicNote)
-	iconMore       = mustIcon(icons.NavigationMoreHoriz)
-	iconInvite     = mustIcon(icons.SocialPersonAdd)
-	iconArrowUp    = mustIcon(icons.NavigationExpandLess)
+	iconCamera     = dcIconVideo
+	iconScreen     = dcIconScreenArrow
+	iconActivity   = dcIconActivities
+	iconSoundboard = dcIconSoundboard
+	iconMore       = dcIconMore
+	iconInvite     = dcIconInvite
+	iconArrowUp    = dcIconChevronUp
 )
 
 // callView is the voice channel open in the middle of the window, with a
@@ -558,7 +557,7 @@ func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, nam
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					var d layout.Dimensions
 					if screen {
-						d = icon(gtx, iconScreen, 16, colorHeader)
+						d = icon(gtx, dcIconScreen, 16, colorHeader)
 					} else {
 						d = voiceStateIcons(gtx, vs, 16)
 					}
@@ -585,7 +584,7 @@ func (c *chatView) layoutCardName(gtx layout.Context, vs discord.VoiceState, nam
 // callButton is a button of the bar of the call, as Discord's: ic in a
 // square w wide and 40 high, rounded by 8, on bg, or bare when bg is clear,
 // lighter under the pointer.
-func callButton(gtx layout.Context, click *widget.Clickable, ic *widget.Icon, fg, bg color.NRGBA, w unit.Dp) layout.Dimensions {
+func callButton(gtx layout.Context, click *widget.Clickable, ic *svgIcon, fg, bg color.NRGBA, w unit.Dp) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		size := image.Pt(gtx.Dp(w), gtx.Dp(40))
@@ -610,7 +609,7 @@ func hoverTint(bg color.NRGBA, hovered bool) color.NRGBA {
 
 // splitButton is a button with an arrow joined to it that opens its
 // options, as the microphone and the camera have on Discord.
-func splitButton(gtx layout.Context, main, arrow *widget.Clickable, ic *widget.Icon, fg, bg color.NRGBA) layout.Dimensions {
+func splitButton(gtx layout.Context, main, arrow *widget.Clickable, ic *svgIcon, fg, bg color.NRGBA) layout.Dimensions {
 	part := func(gtx layout.Context, click *widget.Clickable, w unit.Dp, left bool, draw func(gtx layout.Context) layout.Dimensions) layout.Dimensions {
 		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			pointer.CursorPointer.Add(gtx.Ops)
@@ -667,7 +666,7 @@ func (c *chatView) layoutCallBar(gtx layout.Context, joined bool) layout.Dimensi
 	gtx.Constraints = layout.Exact(size)
 	bare := color.NRGBA{}
 	red := withAlpha(colorRed, 0x1f)
-	btn := func(click *widget.Clickable, ic *widget.Icon, fg, bg color.NRGBA) layout.FlexChild {
+	btn := func(click *widget.Clickable, ic *svgIcon, fg, bg color.NRGBA) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return callButton(gtx, click, ic, fg, bg, 40) })
 	}
 	return layout.Inset{Left: unit.Dp(16), Right: unit.Dp(16)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

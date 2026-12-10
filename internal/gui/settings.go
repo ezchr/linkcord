@@ -23,10 +23,9 @@ import (
 	"github.com/ezchr/linkcord/internal/dcsound"
 	"github.com/ezchr/linkcord/internal/hotkey"
 	"github.com/ezchr/linkcord/internal/voice"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconSettings = mustIcon(icons.ActionSettings)
+var iconSettings = dcIconGear
 
 // settingsPage is a page of the settings.
 type settingsPage int

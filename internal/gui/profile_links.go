@@ -19,7 +19,6 @@ import (
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // What a profile says beside the About Me: the accounts linked to it, and
@@ -209,7 +208,7 @@ func noteProfileExtras(d *profileData) {
 }
 
 // iconOpenLink marks what opens a page in the browser.
-var iconOpenLink = mustIcon(icons.ActionOpenInNew)
+var iconOpenLink = dcIconLinkExternal
 
 //go:embed connicons/*.png
 var connIconFiles embed.FS

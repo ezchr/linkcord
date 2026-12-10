@@ -23,20 +23,19 @@ import (
 	"gioui.org/widget/material"
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconSearch     = mustIcon(icons.ActionSearch)
-	iconFilterUser = mustIcon(icons.SocialPerson)
-	iconFilterHas  = mustIcon(icons.EditorAttachFile)
-	iconFilterAt   = mustIcon(icons.CommunicationContactMail)
+	iconSearch     = dcIconSearch
+	iconFilterUser = dcIconUser
+	iconFilterHas  = dcIconAttachment
+	iconFilterAt   = dcIconAt
 )
 
 // searchFilters are the filters the search offers, as Discord's.
 var searchFilters = []struct {
 	key, title, hint string
-	ic               **widget.Icon
+	ic               **svgIcon
 }{
 	{"from:", "From a specific user", "from: user", &iconFilterUser},
 	{"in:", "Sent in a specific channel", "in: channel", nil},

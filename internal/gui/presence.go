@@ -13,11 +13,10 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // iconMusic marks music being listened to, as Discord's note.
-var iconMusic = mustIcon(icons.ImageMusicNote)
+var iconMusic = dcIconMusic
 
 // presence returns what the user is doing, looked up in the server first and
 // then among friends, or nil if it is not known.
@@ -140,12 +139,12 @@ func layoutActivityLine(gtx layout.Context, th *material.Theme, p *discord.Prese
 		return oneLine(label(th, 12, colorMuted, line)).Layout(gtx)
 	}
 	a := acts[0]
-	ic, what := iconActivity, a.Name
+	ic, what := dcIconGameController, a.Name
 	switch a.Type {
 	case discord.ListeningActivity:
 		ic, what = iconMusic, cmp.Or(a.State, a.Details, a.Name)
 	case discord.WatchingActivity, discord.StreamingActivity:
-		ic, what = iconScreen, cmp.Or(a.Details, a.Name)
+		ic, what = dcIconScreen, cmp.Or(a.Details, a.Name)
 	}
 	if cs := customStatus(p); cs != "" {
 		what = "• " + cs

@@ -18,22 +18,21 @@ import (
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/gateway"
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconMenuBoost    = mustIcon(icons.ActionStars)
-	iconMenuInvite   = mustIcon(icons.SocialPersonAdd)
-	iconMenuSettings = mustIcon(icons.ActionSettings)
-	iconMenuChannel  = mustIcon(icons.ContentAddCircle)
-	iconMenuCategory = mustIcon(icons.FileCreateNewFolder)
-	iconMenuThreads  = mustIcon(icons.CommunicationForum)
-	iconMenuNotify   = mustIcon(icons.SocialNotifications)
-	iconMenuPrivacy  = mustIcon(icons.HardwareSecurity)
-	iconMenuEdit     = mustIcon(icons.EditorModeEdit)
-	iconMenuHide     = mustIcon(icons.ActionVisibilityOff)
-	iconMenuLeave    = mustIcon(icons.ActionExitToApp)
-	iconMenuDown     = mustIcon(icons.NavigationExpandMore)
+	iconMenuBoost    = dcIconBoost
+	iconMenuInvite   = dcIconInvite
+	iconMenuSettings = dcIconServerSettings
+	iconMenuChannel  = dcIconCirclePlus
+	iconMenuCategory = dcIconCreateCategory
+	iconMenuThreads  = dcIconThreads
+	iconMenuNotify   = dcIconNotifications
+	iconMenuPrivacy  = dcIconPrivacy
+	iconMenuEdit     = dcIconPencil
+	iconMenuHide     = dcIconHideMuted
+	iconMenuLeave    = dcIconLeave
+	iconMenuDown     = dcIconChevronDown
 )
 
 // The pages of the server's menu.
@@ -322,7 +321,7 @@ func (c *chatView) patchGuildSetting(guildID discord.GuildID, change func(*gatew
 	}()
 }
 
-func menuIcon(ic *widget.Icon, col colorT) layout.Widget {
+func menuIcon(ic *svgIcon, col colorT) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 18, col) }
 }
 

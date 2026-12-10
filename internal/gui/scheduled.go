@@ -23,14 +23,13 @@ import (
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // Messages can be written now and sent later, while Linkcord is open: they
 // wait in scheduled.json, and those whose time passed while it was closed
 // go when it opens.
 
-var iconSchedule = mustIcon(icons.ActionSchedule)
+var iconSchedule = dcIconClock
 
 // scheduledMsg is a message waiting to be sent at At.
 type scheduledMsg struct {

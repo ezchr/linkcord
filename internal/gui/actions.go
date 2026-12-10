@@ -22,7 +22,6 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // What can be done to a message: the toolbar shown while the pointer is over
@@ -30,8 +29,8 @@ import (
 // deleting after a confirmation, and the reactions under it.
 
 var (
-	iconEdit   = mustIcon(icons.EditorModeEdit)
-	iconDelete = mustIcon(icons.ActionDelete)
+	iconEdit   = dcIconPencil
+	iconDelete = dcIconTrash
 )
 
 
@@ -333,7 +332,7 @@ func (c *chatView) mentionsMe(m discord.Message) bool {
 	return false
 }
 
-func actionIcon(k actionKind) (*widget.Icon, colorT) {
+func actionIcon(k actionKind) (*svgIcon, colorT) {
 	switch k {
 	case actReact:
 		return iconEmoji, colorYellow

@@ -8,14 +8,13 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // What Discord shows only to moderators shows to the user too, as Vencord's
 // ShowHiddenThings and ShowTimeoutDuration do: who is timed out, and for
 // how long, beside their name and in their profile.
 
-var iconTimeout = mustIcon(icons.ImageTimer)
+var iconTimeout = dcIconClockWarning
 
 // timeoutUntil is when the timeout of id in the server ends, or zero when
 // they are not timed out or the user chose not to see it.

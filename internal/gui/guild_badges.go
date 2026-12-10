@@ -4,10 +4,9 @@ import (
 	"gioui.org/layout"
 	"gioui.org/unit"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconStreaming = mustIcon(icons.CommunicationScreenShare)
+var iconStreaming = dcIconScreen
 
 // voiceBadge is the badge at the top right of a server where people are in
 // voice: a speaker, or a screen when one of them streams, as on Discord. It

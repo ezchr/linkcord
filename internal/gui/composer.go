@@ -31,17 +31,16 @@ import (
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/utils/json/option"
 	"github.com/ncruces/zenity"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
 	// iconSilentOff is the bell of messages that notify, iconSilentOn of
 	// those that do not.
-	iconSilentOff = mustIcon(icons.SocialNotificationsNone)
-	iconSilentOn  = mustIcon(icons.SocialNotificationsOff)
-	iconAdd       = mustIcon(icons.ContentAddCircle)
-	iconEmoji     = mustIcon(icons.SocialMood)
-	iconFile      = mustIcon(icons.EditorInsertDriveFile)
+	iconSilentOff = dcIconBell
+	iconSilentOn  = dcIconBellSlash
+	iconAdd       = dcIconCirclePlus
+	iconEmoji     = dcIconAddReaction
+	iconFile      = dcIconFile
 )
 
 // pendingFile is a file chosen to be sent with the next message.

@@ -722,7 +722,7 @@ func (c *chatView) roleRows() []layout.Widget {
 }
 
 // squareButton is a round-cornered button with an icon, as the roles'.
-func squareButton(gtx layout.Context, click *widget.Clickable, ic *widget.Icon) layout.Dimensions {
+func squareButton(gtx layout.Context, click *widget.Clickable, ic *svgIcon) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		// 40 square, gray, as Discord's.

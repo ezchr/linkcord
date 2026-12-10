@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"golang.org/x/exp/shiny/materialdesign/icons"
 	"image"
 	"log/slog"
 	"math/rand/v2"
@@ -20,7 +19,7 @@ import (
 	"github.com/ayn2op/ningen/v3"
 )
 
-var iconFolder = mustIcon(icons.FileFolder)
+var iconFolder = dcIconFolder
 
 // serverFolder is a group of the server column, as Discord keeps them in
 // the user's settings. A server outside any folder is a folder of its own

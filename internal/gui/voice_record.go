@@ -21,10 +21,9 @@ import (
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
 	"github.com/ezchr/linkcord/internal/voice"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconSendArrow = mustIcon(icons.ContentSend)
+var iconSendArrow = dcIconSendMessage
 
 // voiceRecording is a voice message being recorded in the box to write,
 // as Discord's phones send them, which Linkcord sends from the computer.

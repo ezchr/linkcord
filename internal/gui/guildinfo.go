@@ -15,14 +15,13 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconEvents = mustIcon(icons.ActionEvent)
+	iconEvents = dcIconCalendar
 	// iconChannelsRoles is Channels & Roles'.
-	iconChannelsRoles = mustIcon(icons.ActionList)
-	iconBoost         = mustIcon(icons.ActionLoyalty)
+	iconChannelsRoles = dcIconChannelsRoles
+	iconBoost         = dcIconBoost
 )
 
 // The rows of the boost goal, the events and the boosts at the top of a
@@ -281,7 +280,7 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 	case channelsRolesRowID:
 		ic = iconChannelsRoles
 	case membersRowID:
-		ic = nil
+		ic = dcIconMembers
 	default:
 		ic = iconBoost
 	}
@@ -294,14 +293,6 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 		children = children[:0]
 		children = append(children,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				// Discord's boost gem, in the row's own color.
-				if ic == iconBoost {
-					return dcIconBoost.Layout(gtx, 20, col)
-				}
-				if ic == nil {
-					// Discord's Group icon.
-					return dcIconMembers.Layout(gtx, 20, col)
-				}
 				return icon(gtx, ic, 20, col)
 			}),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),

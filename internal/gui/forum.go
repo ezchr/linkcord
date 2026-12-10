@@ -666,7 +666,7 @@ func (c *chatView) layoutForumSquare(gtx layout.Context, post discord.Channel) l
 			t := op.Offset(image.Pt((size.X-s)/2, (picH-s)/2)).Push(gtx.Ops)
 			igtx := gtx
 			igtx.Constraints = layout.Exact(image.Pt(s, s))
-			iconMenuThreads.Layout(igtx, colorChannel)
+			iconMenuThreads.layoutPx(igtx, s, colorChannel)
 			t.Pop()
 		}
 		t := op.Offset(image.Pt(0, picH)).Push(gtx.Ops)

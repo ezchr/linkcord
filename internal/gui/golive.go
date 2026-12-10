@@ -26,14 +26,13 @@ import (
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
 	"github.com/ezchr/linkcord/internal/dcsound"
 	"github.com/ezchr/linkcord/internal/golive"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 	xdraw "golang.org/x/image/draw"
 )
 
 var (
-	iconEye      = mustIcon(icons.ImageRemoveRedEye)
-	iconSoundOn  = mustIcon(icons.AVVolumeUp)
-	iconSoundOff = mustIcon(icons.AVVolumeOff)
+	iconEye      = dcIconEye
+	iconSoundOn  = dcIconVoice
+	iconSoundOff = dcIconVoiceX
 )
 
 // streamPicker is the window to choose what to share and how, as Discord's.
