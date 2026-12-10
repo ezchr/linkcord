@@ -429,7 +429,12 @@ func (c *chatView) layoutRich(gtx layout.Context, state *richtextState, m discor
 						user = mu.User
 					}
 				}
-				c.openProfile(user, c.selChannel.GuildID)
+				// A bio's mentions are clicked where no channel may be open.
+				guildID := m.GuildID
+				if c.selChannel != nil {
+					guildID = c.selChannel.GuildID
+				}
+				c.openProfile(user, guildID)
 			}
 		}
 		if s, _ := span.Get(metaSpoiler).(string); s != "" {
