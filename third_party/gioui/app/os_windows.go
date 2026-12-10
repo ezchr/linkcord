@@ -1003,6 +1003,17 @@ func (w *window) Configure(options []Option) {
 	metric := configForDPI(dpi)
 	cnf := w.config
 	cnf.apply(metric, options)
+	// Only a new title leaves the window where it is: placing it again
+	// would take it out of a half of the screen that Windows snapped it to,
+	// back to its size before, as every change of channel retitles it.
+	if same := cnf; true {
+		same.Title, same.decoHeight = w.config.Title, w.config.decoHeight
+		if same == w.config {
+			w.config.Title = cnf.Title
+			windows.SetWindowText(w.hwnd, cnf.Title)
+			return
+		}
+	}
 	w.config.Title = cnf.Title
 	w.config.Decorated = cnf.Decorated
 	w.config.MinSize = cnf.MinSize

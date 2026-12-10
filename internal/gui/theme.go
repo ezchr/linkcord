@@ -68,7 +68,9 @@ var colorEmoji []byte
 
 // Selected Windows fonts cover common scripts, symbols, and mathematical
 // alphabets without loading the full system font catalog. Noto supplies emoji.
-var fallbackFonts = []string{"segoeui.ttf"}
+// Its semibold and bold faces are there for bold text, as Discord's
+// browser takes them for the letters gg sans lacks.
+var fallbackFonts = []string{"segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"}
 
 // symbolFonts cover symbols and mathematical alphabets, such as the fancy
 // letters of names: loaded once some text needs them, as each takes many
@@ -83,8 +85,17 @@ var symbolFonts = []string{"seguisym.ttf", "cambria.ttc"}
 // loading a Chinese one too.
 var cjkFonts = []string{"YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"}
 
+// cjkBoldFonts are their bold faces, for bold text such as server tags in
+// full-width letters, which Discord's browser draws in Yu Gothic's bold:
+// about 40 MB more, loaded with the others. Where none is installed, the
+// shaper thickens the regular face's letters instead.
+var cjkBoldFonts = []string{"YuGothB.ttc", "meiryob.ttc"}
+
 // koreanFonts are for Hangul, loaded once Korean is shown.
 var koreanFonts = []string{"malgun.ttf", "gulim.ttc"}
+
+// koreanBoldFonts are their bold faces.
+var koreanBoldFonts = []string{"malgunbd.ttf"}
 
 // scriptFonts are for the scripts Segoe UI lacks, each loaded once its
 // text is shown: the first of each group that Windows has.

@@ -622,13 +622,21 @@ func newGlyphID(ppem fixed.Int26_6, faceIdx int, gid font.GID) GlyphID {
 	return GlyphID(faceIdx)<<(gidbits+sizebits) | GlyphID(ppem)<<(gidbits) | GlyphID(gid)
 }
 
+// synthBoldBit marks a glyph drawn bolder than its face, as browsers do
+// when the font that has a letter lacks the weight asked for. Glyph ids
+// of fonts fit in 16 bits, so the top bit of the id's room is free.
+const synthBoldBit = 1 << (gidbits - 1)
+
 // splitGlyphID is the opposite of newGlyphID.
 func splitGlyphID(g GlyphID) (fixed.Int26_6, int, font.GID) {
 	faceIdx := int(uint64(g) >> (gidbits + sizebits))
 	ppem := fixed.Int26_6((g & ((1<<sizebits - 1) << gidbits)) >> gidbits)
-	gid := font.GID(g) & (1<<gidbits - 1)
+	gid := font.GID(g) & (1<<gidbits - 1) &^ synthBoldBit
 	return ppem, faceIdx, gid
 }
+
+// synthBold reports whether g is drawn bolder than its face.
+func synthBold(g GlyphID) bool { return g&synthBoldBit != 0 }
 
 // Shape converts the provided glyphs into a path. The path will enclose the forms
 // of all vector glyphs.

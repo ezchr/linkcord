@@ -495,7 +495,7 @@ func (s *shaperImpl) LayoutRunes(params Parameters, txt []rune) document {
 	textLines := make([]line, len(ls))
 	maxHeight := fixed.Int26_6(0)
 	for i := range ls {
-		otLine := toLine(s.faceToIndex, ls[i], params.Locale.Direction)
+		otLine := toLine(s.faceToIndex, ls[i], params.Locale.Direction, s.synthBold(params.Font.Weight))
 		if otLine.lineHeight > maxHeight {
 			maxHeight = otLine.lineHeight
 		}
@@ -565,6 +565,9 @@ func (s *shaperImpl) Shape(pathOps *op.Ops, gs []Glyph) clip.PathSpec {
 			outline = glyphData.Outline
 		default:
 			continue
+		}
+		if synthBold(g.ID) {
+			outline.Segments = embolden(outline.Segments, synthBoldStrength(fixedToFloat(ppem))/scaleFactor)
 		}
 
 		// Move to glyph position.
@@ -743,7 +746,7 @@ func unmapDirection(d di.Direction) system.TextDirection {
 
 // toGioGlyphs converts text shaper glyphs into the minimal representation
 // that Gio needs.
-func toGioGlyphs(in []shaping.Glyph, ppem fixed.Int26_6, faceIdx int) []glyph {
+func toGioGlyphs(in []shaping.Glyph, ppem fixed.Int26_6, faceIdx int, bold bool) []glyph {
 	out := make([]glyph, 0, len(in))
 	for _, g := range in {
 		// To better understand how to calculate the bounding box, see here:
@@ -752,8 +755,12 @@ func toGioGlyphs(in []shaping.Glyph, ppem fixed.Int26_6, faceIdx int) []glyph {
 		bounds.Min.X = g.XBearing
 		bounds.Min.Y = -g.YBearing
 		bounds.Max = bounds.Min.Add(fixed.Point26_6{X: g.Width, Y: -g.Height})
+		id := newGlyphID(ppem, faceIdx, g.GlyphID)
+		if bold {
+			id |= synthBoldBit
+		}
 		out = append(out, glyph{
-			id:           newGlyphID(ppem, faceIdx, g.GlyphID),
+			id:           id,
 			clusterIndex: g.TextIndex(),
 			runeCount:    g.RunesCount(),
 			glyphCount:   g.GlyphsCount(),
@@ -767,7 +774,21 @@ func toGioGlyphs(in []shaping.Glyph, ppem fixed.Int26_6, faceIdx int) []glyph {
 }
 
 // toLine converts the output into a Line with the provided dominant text direction.
-func toLine(faceToIndex map[*font.Font]int, o shaping.Line, dir system.TextDirection) line {
+// synthBold returns which faces are drawn bolder than they are for text
+// asked in weight w: as Chromium does, those lighter than semibold when
+// semibold or more is asked, which happens to the letters that the font
+// asked for lacks and a lighter fallback font has.
+func (s *shaperImpl) synthBold(w giofont.Weight) func(*font.Font) bool {
+	if w < giofont.SemiBold {
+		return nil
+	}
+	return func(f *font.Font) bool {
+		idx, ok := s.faceToIndex[f]
+		return ok && idx < len(s.faceMeta) && s.faceMeta[idx].Weight < giofont.SemiBold
+	}
+}
+
+func toLine(faceToIndex map[*font.Font]int, o shaping.Line, dir system.TextDirection, synth func(*font.Font) bool) line {
 	if len(o) < 1 {
 		return line{}
 	}
@@ -787,7 +808,7 @@ func toLine(faceToIndex map[*font.Font]int, o shaping.Line, dir system.TextDirec
 			font = run.Face.Font
 		}
 		line.runs[i] = runLayout{
-			Glyphs: toGioGlyphs(run.Glyphs, run.Size, faceToIndex[font]),
+			Glyphs: toGioGlyphs(run.Glyphs, run.Size, faceToIndex[font], synth != nil && font != nil && synth(font)),
 			Runes: Range{
 				Count:  run.Runes.Count,
 				Offset: line.runeCount,

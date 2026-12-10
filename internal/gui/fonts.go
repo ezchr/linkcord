@@ -128,9 +128,11 @@ func newShaper(name string) *text.Shaper {
 	}
 	if needs&needCJK != 0 {
 		loadFirst(cjkFonts)
+		loadFirst(cjkBoldFonts)
 	}
 	if needs&needKorean != 0 {
 		loadFirst(koreanFonts)
+		loadFirst(koreanBoldFonts)
 	}
 	for need, files := range scriptFonts {
 		if needs&need != 0 {

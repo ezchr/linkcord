@@ -338,6 +338,12 @@ type chatView struct {
 	// guildStripHover is whether the pointer is over the server strip,
 	// where its scroll bar shows.
 	guildStripHover bool
+	// guildStripFocus is whether the last press was on the server strip,
+	// which keeps its scroll bar shown, as Discord's shows while a server
+	// in it has the focus.
+	guildStripFocus bool
+	// guildHover notes the pointer over the strip down the side.
+	guildHover bool
 
 	composer    widget.Editor
 	typingUntil time.Time
@@ -1809,7 +1815,6 @@ func (c *chatView) layoutOverlays(gtx layout.Context) {
 }
 
 func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
-	th := c.u.th
 	// The first element is the button for direct messages, then the
 	// conversations with unread messages, as on Discord, then the servers.
 	dms := c.unreadDMs()
@@ -1828,8 +1833,7 @@ func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
 		c.guildList.Axis = layout.Horizontal
 		c.updateGuildWheel(gtx)
 	} else {
-		// The strip may have been left with the pointer over it.
-		c.guildStripHover = false
+		c.updateGuildHover(gtx)
 	}
 	elem := func(gtx layout.Context, i int) layout.Dimensions {
 		if i < head {
@@ -1882,14 +1886,13 @@ func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
 		dims = c.guildList.List.Layout(gtx, len(entries)+head, elem)
 		c.guildWheelArea(gtx, dims.Size)
 	} else {
-		dims = listLayout(gtx, th, &c.guildList, len(entries)+head, elem)
+		dims = c.guildList.List.Layout(gtx, len(entries)+head, elem)
+		c.guildHoverArea(gtx, dims.Size)
 	}
 	c.guildDropArea(gtx, head)
-	if across {
-		// Last, over all the strip's other handlers, for its press to be
-		// its own.
-		c.layoutGuildStripBar(gtx, dims.Size, len(entries)+head)
-	}
+	// Last, over all the strip's other handlers, for its press to be its
+	// own.
+	c.layoutGuildStripBar(gtx, dims.Size, len(entries)+head)
 	return dims
 }
 
@@ -2020,10 +2023,24 @@ func (c *chatView) layoutChannels(gtx layout.Context) layout.Dimensions {
 		// the channels leave it its room.
 		bottom = layout.Rigid(layout.Spacer{Height: unit.Dp(float32(c.panelReserve) / gtx.Metric.PxPerDp)}.Layout)
 	}
+	// A server's header is drawn last, over its banner, which is drawn
+	// over the top of the channels.
+	var guildHeader op.CallOp
+	headerW := 0
+	banner := c.selGuild.IsValid() && c.guildBannerURL() != ""
+	defer func() {
+		if headerW > 0 {
+			c.layoutGuildBanner(gtx, headerW)
+			guildHeader.Add(gtx.Ops)
+		}
+	}()
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if c.selGuild.IsValid() {
-				return c.layoutGuildHeader(gtx, title)
+				m := op.Record(gtx.Ops)
+				dims := c.layoutGuildHeader(gtx, title)
+				guildHeader, headerW = m.Stop(), dims.Size.X
+				return dims
 			}
 			return header(gtx, th, title)
 		}),
@@ -2036,7 +2053,13 @@ func (c *chatView) layoutChannels(gtx layout.Context) layout.Dimensions {
 				c.rowHeights = make(map[int]int)
 			}
 			dims := listLayout(gtx, th, &c.channelList, len(c.rows), func(gtx layout.Context, i int) layout.Dimensions {
-				dims := layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				top := unit.Dp(2)
+				// The channels start under the banner, which reaches past
+				// their header.
+				if i == 0 && banner {
+					top += guildBannerH - 48
+				}
+				dims := layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: top}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return c.layoutRow(gtx, c.rows[i], i == 0)
 				})
 				c.rowHeights[i] = dims.Size.Y

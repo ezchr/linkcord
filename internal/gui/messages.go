@@ -561,7 +561,16 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 						mid := func(w layout.Widget) layout.FlexChild {
 							return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return onLine(gtx, line, w) })
 						}
-						return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+						// The time goes on the name's baseline 8 dp after the
+						// marks, or, as on Discord, whole on the next line
+						// when the column is too narrow for it there.
+						tm := op.Record(gtx.Ops)
+						tgtx := gtx
+						tgtx.Constraints.Min = image.Point{}
+						td := oneLine(label(th, 12, colorMuted, messageTime(m.Timestamp.Time()))).Layout(tgtx)
+						timeCall := tm.Stop()
+						rm := op.Record(gtx.Ops)
+						row := layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								cl := c.msgClick(m.ID, 1)
 								line = cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -608,9 +617,26 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 							mid(func(gtx layout.Context) layout.Dimensions {
 								return c.layoutTimeoutMark(gtx, c.timeoutUntil(guildID, m.Author.ID))
 							}),
-							layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-							layout.Rigid(label(th, 12, colorMuted, messageTime(m.Timestamp.Time())).Layout),
 						)
+						rowCall := rm.Stop()
+						rowCall.Add(gtx.Ops)
+						gap := gtx.Dp(8)
+						size := row.Size
+						var at image.Point
+						if row.Size.X+gap+td.Size.X <= gtx.Constraints.Max.X {
+							// On the name's baseline.
+							at = image.Pt(row.Size.X+gap, (row.Size.Y-row.Baseline)-(td.Size.Y-td.Baseline))
+							size.X = at.X + td.Size.X
+							size.Y = max(size.Y, at.Y+td.Size.Y)
+						} else {
+							at = image.Pt(0, row.Size.Y)
+							size.X = max(size.X, td.Size.X)
+							size.Y += td.Size.Y
+						}
+						t := op.Offset(at).Push(gtx.Ops)
+						timeCall.Add(gtx.Ops)
+						t.Pop()
+						return layout.Dimensions{Size: size, Baseline: row.Baseline + size.Y - row.Size.Y}
 					}))
 				}
 				if c.act.editing == m.ID {

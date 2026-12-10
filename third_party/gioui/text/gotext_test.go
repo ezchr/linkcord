@@ -351,7 +351,7 @@ func TestToLine(t *testing.T) {
 					totalInputGlyphs += len(run.Glyphs)
 					totalInputRunes += run.Runes.Count
 				}
-				output := toLine(shaper.faceToIndex, input, tc.dir)
+				output := toLine(shaper.faceToIndex, input, tc.dir, nil)
 				if output.direction != tc.dir {
 					t.Errorf("line %d: expected direction %v, got %v", i, tc.dir, output.direction)
 				}
@@ -535,11 +535,11 @@ func TestGlyphIDPacking(t *testing.T) {
 			expected:  284223755780101,
 		},
 		{
-			name:      maxPPem.String() + " ppem faceIdx " + strconv.Itoa(math.MaxUint16) + " GID " + fmt.Sprintf("%d", int64(math.MaxUint32)),
+			name:      maxPPem.String() + " ppem faceIdx " + strconv.Itoa(math.MaxUint16) + " GID " + fmt.Sprintf("%d", int64(math.MaxInt32)),
 			ppem:      maxPPem,
 			faceIndex: math.MaxUint16,
-			gid:       math.MaxUint32,
-			expected:  18446744073709551615,
+			gid:       math.MaxInt32, // the top bit marks synthetic bold
+			expected:  18446744071562067967,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

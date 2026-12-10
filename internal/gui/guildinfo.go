@@ -22,7 +22,7 @@ var (
 	iconEvents = mustIcon(icons.ActionEvent)
 	// iconChannelsRoles is Channels & Roles'.
 	iconChannelsRoles = mustIcon(icons.ActionList)
-	iconBoost  = mustIcon(icons.ActionLoyalty)
+	iconBoost         = mustIcon(icons.ActionLoyalty)
 )
 
 // The rows of the boost goal, the events and the boosts at the top of a
@@ -31,7 +31,14 @@ const (
 	boostGoalRowID = discord.ChannelID(3)
 	eventsRowID    = discord.ChannelID(4)
 	boostsRowID    = discord.ChannelID(5)
+	membersRowID   = discord.ChannelID(7)
 )
+
+// memberSafetyPerms are the permissions any one of which opens Discord's
+// Members page of a server to the user, with its row in the channels.
+const memberSafetyPerms = discord.PermissionAdministrator | discord.PermissionManageGuild |
+	discord.PermissionBanMembers | discord.PermissionKickMembers | discord.PermissionModerateMembers |
+	discord.PermissionManageRoles | discord.PermissionManageNicknames
 
 // boostLevels are the boosts each server level takes.
 var boostLevels = [...]uint64{2, 7, 14}
@@ -41,6 +48,35 @@ var boostPerks = [...][]string{
 	{"100 emoji and 15 sticker slots", "128 Kbps audio quality", "Animated server icon", "Custom invite background", "720p 60 FPS streams"},
 	{"150 emoji and 30 sticker slots", "256 Kbps audio quality", "Server banner", "50 MB uploads", "1080p 60 FPS streams", "Custom role icons"},
 	{"250 emoji and 60 sticker slots", "384 Kbps audio quality", "Animated server banner", "100 MB uploads", "Vanity URL"},
+}
+
+// boostPowerups are the boosts that Discord's server powerups cost beyond
+// the levels: the server tag, gradient role colors and the tag badge
+// packs. Discord's client adds them all to Level 3's boosts for the boost
+// goal at the top of a server's channels, whether or not the server
+// unlocked them. Its vanity URL comes with Level 3 and its server themes
+// are turned off, so they are not counted.
+var boostPowerups = map[discord.GuildFeature]uint64{
+	"GUILD_TAGS":                            3,
+	"ENHANCED_ROLE_COLORS":                  3,
+	"GUILD_TAGS_BADGE_PACK_PETS":            3,
+	"GUILD_TAGS_BADGE_PACK_FLEX":            5,
+	"GUILD_TAGS_BADGE_PACK_PLANT":           3,
+	"GUILD_TAGS_BADGE_PACK_CREEPY_CRAWLIES": 2,
+}
+
+// boostGoalMax is the boosts that fill a server's boost goal, as
+// Discord's client counts them: Level 3's, unless Discord gave the
+// server Level 3, plus every powerup's.
+func boostGoalMax(g *discord.Guild) uint64 {
+	n := boostLevels[len(boostLevels)-1]
+	if slices.Contains(g.Features, discord.GuildFeature("PREMIUM_TIER_3_OVERRIDE")) {
+		n = 0
+	}
+	for _, price := range boostPowerups {
+		n += price
+	}
+	return n
 }
 
 // boostGoal returns the level a server has with n boosts and the boosts the
@@ -67,7 +103,7 @@ const (
 // guildInfo is the boost goal and the events of the selected server.
 type guildInfo struct {
 	// browse is Browse Channels.
-	browse browseChannels
+	browse  browseChannels
 	events  map[discord.GuildID][]discord.GuildScheduledEvent
 	loading map[discord.GuildID]bool
 	popup   infoPopup
@@ -132,6 +168,10 @@ func (c *chatView) guildInfoRows() []channelRow {
 	if g, err := c.st.Cabinet.Guild(c.selGuild); err == nil && slices.Contains(g.Features, discord.GuildFeature("COMMUNITY")) {
 		rows = append(rows, channelRow{kind: rowGuildInfo, ch: discord.Channel{ID: channelsRolesRowID}, label: "Channels & Roles"})
 	}
+	// Members, for those who moderate it, between them as on Discord.
+	if c.guildPerms(c.selGuild)&memberSafetyPerms != 0 {
+		rows = append(rows, channelRow{kind: rowGuildInfo, ch: discord.Channel{ID: membersRowID}, label: "Members"})
+	}
 	return append(rows, channelRow{kind: rowGuildInfo, ch: discord.Channel{ID: boostsRowID}, label: "Server Boosts"})
 }
 
@@ -142,6 +182,9 @@ func (c *chatView) openGuildInfo(id discord.ChannelID) {
 		c.loadEvents(c.selGuild)
 	} else if id == channelsRolesRowID {
 		c.guild.popup = popupChannels
+	} else if id == membersRowID {
+		c.openGuildSettings(c.selGuild)
+		c.showGuildPage(gsMembers)
 	} else {
 		c.guild.popup = popupBoosts
 	}
@@ -158,17 +201,19 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 	cl := c.click(discord.Snowflake(r.ch.ID))
 	switch r.ch.ID {
 	case boostGoalRowID:
-		level, next := boostGoal(guild.NitroBoosters)
-		count := fmt.Sprintf("%d/%d %s", guild.NitroBoosters, next, tr("Boosts"))
+		// As Discord's: the boosts out of all that the levels and the
+		// powerups take, or only the boosts once there are that many, with
+		// a 🎉 after the goal.
+		boosts, goal := guild.NitroBoosters, boostGoalMax(guild)
+		count := fmt.Sprintf("%d/%d %s", boosts, goal, tr("Boosts"))
+		title := tr("Boost Goal")
+		if boosts >= goal {
+			count = fmt.Sprintf("%d %s", boosts, tr("Boosts"))
+			title += " 🎉"
+		}
 		progress := float32(1)
-		if next > 0 {
-			prev := uint64(0)
-			if level > 0 {
-				prev = boostLevels[level-1]
-			}
-			progress = float32(guild.NitroBoosters-prev) / float32(next-prev)
-		} else {
-			count = fmt.Sprintf("Level 3 · %d Boosts", guild.NitroBoosters)
+		if goal > 0 {
+			progress = min(float32(boosts)/float32(goal), 1)
 		}
 		// As Discord's: one pill 26 dp high, the progress filling it in a
 		// pink that fades to the left, the goal and the count over it.
@@ -182,13 +227,19 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 				paint.FillShape(gtx.Ops, withAlpha(colorText, 0x0a), track.Op(gtx.Ops))
 				hairline(gtx, size, h/2)
 				in := gtx.Dp(2)
-				if w := int(float32(size.X-2*in) * min(max(progress, 0), 1)); w > 0 {
+				// The fill is the share of the pill less 4 dp, from 2 dp in,
+				// and its right end square while it is 5% or less.
+				if w := int(float32(size.X)*progress) - 2*in; w > 0 {
 					fill := image.Rect(in, in, in+w, h-in)
 					strong, faint := uint8(0x66), uint8(0x1a)
 					if hovered {
 						strong, faint = 0xb3, 0x40
 					}
-					st := clip.UniformRRect(fill, fill.Dy()/2).Push(gtx.Ops)
+					rr := clip.UniformRRect(fill, fill.Dy()/2)
+					if progress <= 0.05 {
+						rr.NE, rr.SE = 0, 0
+					}
+					st := rr.Push(gtx.Ops)
 					paint.LinearGradientOp{
 						Stop1: f32.Pt(float32(fill.Max.X), 0), Color1: withAlpha(colorBoost, strong),
 						Stop2: f32.Pt(float32(fill.Min.X), 0), Color2: withAlpha(colorBoost, faint),
@@ -200,7 +251,7 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 				layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return vcenter(gtx, oneLine(bold(label(th, 12, colorText, "Boost Goal"))).Layout)
+							return vcenter(gtx, oneLine(bold(label(th, 12, colorText, title))).Layout)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							col := withAlpha(colorText, 0xb3)
@@ -229,6 +280,8 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 		count = len(c.guild.events[c.selGuild])
 	case channelsRolesRowID:
 		ic = iconChannelsRoles
+	case membersRowID:
+		ic = nil
 	default:
 		ic = iconBoost
 	}
@@ -241,8 +294,13 @@ func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.D
 		children = children[:0]
 		children = append(children,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				// Discord's boost gem, in the row's own color.
 				if ic == iconBoost {
-					return boostGem(gtx, 20, colorBoost)
+					return dcIconBoost.Layout(gtx, 20, col)
+				}
+				if ic == nil {
+					// Discord's Group icon.
+					return dcIconMembers.Layout(gtx, 20, col)
 				}
 				return icon(gtx, ic, 20, col)
 			}),

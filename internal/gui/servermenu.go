@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -46,8 +47,11 @@ const (
 // guildMenu is the menu that opens from the server's name, over its
 // channels, as Discord's.
 type guildMenu struct {
-	// headerH is how high the server's header was drawn, with its banner.
+	// headerH is how high the server's header was drawn.
 	headerH int
+	// iconCol is the color of the header's invite button: white over the
+	// banner.
+	iconCol colorT
 	btn widget.Clickable
 	// invite is the header's button that copies an invite, as Discord's.
 	invite  widget.Clickable
@@ -85,41 +89,39 @@ func (c *chatView) layoutGuildHeader(gtx layout.Context, title string) layout.Di
 		}
 	}
 	height := gtx.Dp(48)
-	// A server with a banner shows it at the top, the name over it, as on
-	// Discord: 16:9 of the column's width.
-	banner := ""
-	if g, err := c.st.Cabinet.Guild(c.selGuild); err == nil && g.Banner != "" {
-		banner = g.BannerURLWithType(discord.WebPImage) + "?size=480"
-		height = max(gtx.Constraints.Max.X*9/16, height)
+	// Over a banner the name is white and the header clear, until the
+	// channels scroll it away, as on Discord.
+	shown := float32(0)
+	if c.guildBannerURL() != "" {
+		shown = c.bannerShown(gtx)
 	}
 	gm.headerH = height
 	size := image.Pt(gtx.Constraints.Max.X, height)
 	gtx.Constraints = layout.Exact(size)
+	nameCol, iconCol := colorHeader, colorMuted
+	if shown > 0 {
+		nameCol, iconCol = rgb(0xffffff), rgb(0xffffff)
+	}
+	gm.iconCol = iconCol
 	dims := gm.btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		if banner != "" {
-			if img := c.u.images.frame(gtx, banner, size.X); img != nil {
-				igtx := gtx
-				igtx.Constraints = layout.Exact(size)
-				widget.Image{Src: *img, Fit: widget.Cover, Position: layout.Center}.Layout(igtx)
-			}
-			// Dark behind the name, for it to read over any picture.
-			paint.FillShape(gtx.Ops, withAlpha(rgb(0x000000), 0x70), clip.Rect{Max: image.Pt(size.X, gtx.Dp(48))}.Op())
-		}
 		if gm.btn.Hovered() || gm.open {
 			paint.FillShape(gtx.Ops, withAlpha(colorHover, 0x80), clip.Rect{Max: size}.Op())
 		}
-		// A thin line under it, as Discord's.
-		paint.FillShape(gtx.Ops, colorHairline(), clip.Rect{Min: image.Pt(0, height-1), Max: size}.Op())
+		// A thin line under it, as Discord's; over the banner only as its
+		// glass comes in.
+		line := colorHairline()
+		if shown > 0 {
+			line.A = uint8(float32(line.A) * min((1-shown)*6, 1))
+		}
+		paint.FillShape(gtx.Ops, line, clip.Rect{Min: image.Pt(0, height-1), Max: size}.Op())
 		// As Discord's: the name with its arrow right after it.
-		ngtx := gtx
-		ngtx.Constraints = layout.Exact(image.Pt(size.X, gtx.Dp(48)))
-		layout.Inset{Left: unit.Dp(16), Right: unit.Dp(48)}.Layout(ngtx, func(gtx layout.Context) layout.Dimensions {
+		layout.Inset{Left: unit.Dp(16), Right: unit.Dp(48)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return vcenter(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Max.X = max(gtx.Constraints.Max.X-gtx.Dp(22), 0)
-						return oneLine(bold(label(th, 16, colorHeader, title))).Layout(gtx)
+						return oneLine(bold(label(th, 16, nameCol, title))).Layout(gtx)
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -127,7 +129,7 @@ func (c *chatView) layoutGuildHeader(gtx layout.Context, title string) layout.Di
 						if gm.open {
 							ic = iconClose
 						}
-						return icon(gtx, ic, 18, colorHeader)
+						return icon(gtx, ic, 18, nameCol)
 					}),
 				)
 			})
@@ -138,10 +140,85 @@ func (c *chatView) layoutGuildHeader(gtx layout.Context, title string) layout.Di
 	if _, ok := c.inviteChannel(c.selGuild); ok {
 		b := gtx.Dp(32)
 		t := op.Offset(image.Pt(size.X-b-gtx.Dp(8), (gtx.Dp(48)-b)/2)).Push(gtx.Ops)
-		svgButton(gtx, &gm.invite, dcIconInvitePeople, colorMuted, colorHeader)
+		svgButton(gtx, &gm.invite, dcIconInvitePeople, gm.iconCol, colorHeader)
 		t.Pop()
 	}
 	return dims
+}
+
+// A server's banner is drawn as Discord's: 130 dp high at the top of its
+// channels, under their header, which is clear over it. The channels start
+// below it, and as they scroll the banner rolls up from its bottom and
+// fades, gone once they have scrolled 88 dp.
+const (
+	guildBannerH    = 130
+	guildBannerFade = 88
+	// guildBannerRoll is how far its bottom rises while it fades.
+	guildBannerRoll = 90
+)
+
+// guildBannerURL is the banner of the server shown, or "" when it has none.
+// The user panel moved to the top goes between the header and the
+// channels, where the banner would be, so it hides the banner.
+func (c *chatView) guildBannerURL() string {
+	if c.userPanelTop() {
+		return ""
+	}
+	g, err := c.st.Cabinet.Guild(c.selGuild)
+	if err != nil || g.Banner == "" {
+		return ""
+	}
+	return g.BannerURLWithType(discord.WebPImage) + "?size=480"
+}
+
+// bannerShown is how much of the server's banner shows: 1 with its
+// channels at the top, 0 once they are scrolled 88 dp, as on Discord.
+func (c *chatView) bannerShown(gtx layout.Context) float32 {
+	if c.channelList.Position.First > 0 {
+		return 0
+	}
+	return min(max(1-float32(c.channelList.Position.Offset)/float32(gtx.Dp(guildBannerFade)), 0), 1)
+}
+
+// layoutGuildBanner draws the server's banner over the top of its channels,
+// w wide, for their header to be drawn over it.
+func (c *chatView) layoutGuildBanner(gtx layout.Context, w int) {
+	banner := c.guildBannerURL()
+	if banner == "" {
+		return
+	}
+	shown := c.bannerShown(gtx)
+	if shown <= 0 {
+		return
+	}
+	h, header := gtx.Dp(guildBannerH), gtx.Dp(48)
+	visible := h - int((1-shown)*float32(gtx.Dp(guildBannerRoll)))
+	st := clip.Rect{Max: image.Pt(w, visible)}.Push(gtx.Ops)
+	fade := paint.PushOpacity(gtx.Ops, shown)
+	paint.FillShape(gtx.Ops, colorSelected, clip.Rect{Max: image.Pt(w, h)}.Op())
+	if img := c.u.images.frame(gtx, banner, w); img != nil {
+		igtx := gtx
+		igtx.Constraints = layout.Exact(image.Pt(w, h))
+		widget.Image{Src: *img, Fit: widget.Cover, Position: layout.Center}.Layout(igtx)
+	}
+	// Dark behind the name, for it to read over any picture: Discord's
+	// blurred black ellipse at 52%, darkest at the top.
+	dark := clip.Rect{Max: image.Pt(w, 2*header)}.Push(gtx.Ops)
+	paint.LinearGradientOp{
+		Stop1: f32.Pt(0, 0), Color1: withAlpha(rgb(0x000000), 0x85),
+		Stop2: f32.Pt(0, float32(2*header)), Color2: withAlpha(rgb(0x000000), 0),
+	}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	dark.Pop()
+	fade.Pop()
+	// As the channels start to scroll, a glass comes in behind the name,
+	// whole after a sixth of the way.
+	if glass := min((1-shown)*6, 1); glass > 0 {
+		col := colorChannels
+		col.A = uint8(float32(0xd8) * glass)
+		paint.FillShape(gtx.Ops, col, clip.Rect{Max: image.Pt(w, header)}.Op())
+	}
+	st.Pop()
 }
 
 // openGuildMenu opens the menu of the server guildID at pos.

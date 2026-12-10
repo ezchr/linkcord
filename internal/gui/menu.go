@@ -315,6 +315,10 @@ func (c *chatView) trackPointer(gtx layout.Context) {
 		}
 		if pe, ok := e.(pointer.Event); ok {
 			c.pointerAt = pe.Position.Round()
+			// A press elsewhere takes the focus from the server strip.
+			if pe.Kind == pointer.Press {
+				c.guildStripFocus = c.guildStripHover
+			}
 		}
 	}
 }

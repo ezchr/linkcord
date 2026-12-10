@@ -219,15 +219,48 @@ func (c *chatView) guildWheelArea(gtx layout.Context, size image.Point) {
 	event.Op(gtx.Ops, &c.guildWheel)
 }
 
+// updateGuildHover notes whether the pointer is over the strip down the
+// side, whose list takes the wheel itself.
+func (c *chatView) updateGuildHover(gtx layout.Context) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &c.guildHover, Kinds: pointer.Enter | pointer.Leave})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok {
+			c.guildStripHover = e.Kind == pointer.Enter
+		}
+	}
+}
+
+// guildHoverArea watches the pointer over the strip down the side, letting
+// everything through.
+func (c *chatView) guildHoverArea(gtx layout.Context, size image.Point) {
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &c.guildHover)
+}
+
 // layoutGuildStripBar is the scroll bar of the strip of n entries, size
-// big: along its top when the strip is at the bottom of the window, along
-// its bottom when at the top, clear of the icons and of the pills at the
-// window's edge. It is the server column's bar laid across, Gio's, so the
-// thumb drags from where it was taken and a press on the track centers the
-// strip there; as Discord's, it is hidden until the pointer is over the
-// strip, and then thin, with no track.
+// big: down its right edge on the side, along its top when the strip is at
+// the bottom of the window, along its bottom when at the top, clear of the
+// icons and of the pills at the window's edge. It is Gio's, so the thumb
+// drags from where it was taken and a press on the track centers the strip
+// there. As Discord's thin, fading bar it shows only while the pointer is
+// over the strip, while it is dragged, and while a server in the strip has
+// the focus, the last press having been on it; and then it is a 4 dp
+// thumb with no track.
 func (c *chatView) layoutGuildStripBar(gtx layout.Context, size image.Point, n int) {
-	start, end := stripViewport(c.guildList.Position, n, size.X)
+	across := c.serversAcross()
+	length := size.Y
+	if across {
+		length = size.X
+	}
+	start, end := stripViewport(c.guildList.Position, n, length)
+	if start <= 0 && end >= 1 {
+		// All of it shows.
+		return
+	}
 	sb := material.Scrollbar(c.u.th, &c.guildList.Scrollbar)
 	sb.Track.Color = colorT{}
 	sb.Indicator.MinorWidth = unit.Dp(4)
@@ -235,21 +268,29 @@ func (c *chatView) layoutGuildStripBar(gtx layout.Context, size image.Point, n i
 	sb.Indicator.MajorMinLen = unit.Dp(32)
 	sb.Indicator.Color = colorT{}
 	sb.Indicator.HoverColor = withAlpha(colorText, 0x90)
-	if c.guildStripHover || c.guildList.Scrollbar.Dragging() {
+	if c.guildStripHover || c.guildStripFocus || c.guildList.Scrollbar.Dragging() {
 		sb.Indicator.Color = withAlpha(colorText, 0x50)
 		if c.guildList.Scrollbar.Dragging() {
 			sb.Indicator.Color = sb.Indicator.HoverColor
 		}
 	}
 	w := gtx.Dp(sb.Width())
-	y := size.Y - w
-	if c.paneLayout().Servers == placeBottom {
-		y = 0
-	}
-	t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
 	bgtx := gtx
-	bgtx.Constraints = layout.Exact(image.Pt(size.X, w))
-	sb.Layout(bgtx, layout.Horizontal, start, end)
+	var at image.Point
+	axis := layout.Vertical
+	if across {
+		axis = layout.Horizontal
+		at.Y = size.Y - w
+		if c.paneLayout().Servers == placeBottom {
+			at.Y = 0
+		}
+		bgtx.Constraints = layout.Exact(image.Pt(size.X, w))
+	} else {
+		at.X = size.X - w
+		bgtx.Constraints = layout.Exact(image.Pt(w, size.Y))
+	}
+	t := op.Offset(at).Push(gtx.Ops)
+	sb.Layout(bgtx, axis, start, end)
 	t.Pop()
 	if d := c.guildList.ScrollDistance(); d != 0 {
 		// The list was laid out before the bar moved it: the next frame
