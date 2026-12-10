@@ -126,8 +126,10 @@ func newWindow(win *callbacks, options []Option) {
 		defer winMap.Delete(w.hwnd)
 		w.Configure(options)
 		w.ProcessEvent(Win32ViewEvent{HWND: uintptr(w.hwnd)})
-		windows.SetForegroundWindow(w.hwnd)
-		windows.SetFocus(w.hwnd)
+		if !offscreen {
+			windows.SetForegroundWindow(w.hwnd)
+			windows.SetFocus(w.hwnd)
+		}
 		// Since the window class for the cursor is null,
 		// set it here to show the cursor.
 		w.SetCursor(pointer.CursorDefault)
@@ -137,6 +139,11 @@ func newWindow(win *callbacks, options []Option) {
 }
 
 // initResources initializes the resources global.
+// offscreen, set by LINKCORD_OFFSCREEN for tests, opens windows off the
+// screen and without taking the focus: they are still drawn, and
+// PrintWindow still captures them, without showing on the user's screen.
+var offscreen = os.Getenv("LINKCORD_OFFSCREEN") != ""
+
 func initResources() error {
 	hInst, err := windows.GetModuleHandle()
 	if err != nil {
@@ -1038,6 +1045,10 @@ func (w *window) Configure(options []Option) {
 		wr := windows.GetWindowRect(w.hwnd)
 		x = wr.Left
 		y = wr.Top
+		if offscreen {
+			x, y = -20000, -20000
+			showMode = windows.SW_SHOWNOACTIVATE
+		}
 		if cnf.Decorated {
 			// Compute client size and position. Note that the client size is
 			// equal to the window size when we are in control of decorations.

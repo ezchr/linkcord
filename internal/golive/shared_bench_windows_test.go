@@ -54,7 +54,7 @@ func TestSharedFrameDraws(t *testing.T) {
 		if _, err := rd.decode(au, want); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := sd.decodeShared(au, f); err != nil {
+		if _, _, err := sd.decodeShared(au, f, nil, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -190,7 +190,7 @@ func TestSharedFrameCostCase(t *testing.T) {
 		var got bool
 		var img paint.ImageOp
 		if c == "shared" {
-			got, err = d.decodeShared(au, f)
+			got, _, err = d.decodeShared(au, f, nil, true)
 			img = paint.NewSharedImageOp(src)
 		} else {
 			got, err = d.decode(au, ring[i%len(ring)])

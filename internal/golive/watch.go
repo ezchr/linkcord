@@ -108,6 +108,14 @@ type Watch struct {
 	// waiting is since when a picture is waiting for the GUI, zero when it
 	// took the latest.
 	waiting time.Time
+	// surf is the stream's swap chain under the window, made with its first
+	// shared texture where a window is shown through DirectComposition;
+	// noSurf once it could not be. Guarded by mu.
+	surf   *videoSurface
+	noSurf bool
+	// direct counts the pictures that went to the screen from the decoder,
+	// with no frame drawn for them.
+	direct atomic.Int64
 	// view is the size the picture is shown at, width<<32|height, set by
 	// SetView; 0 is unknown.
 	view atomic.Uint64
@@ -1472,7 +1480,7 @@ func (w *Watch) askKeyframes() {
 			octets, pictures := w.videoBytes.Load(), w.assembled.Load()
 			w.log.Info("watching", "packets", w.packets.Load(), "pictures", pictures, "lost", w.lost.Load(),
 				"dave_failed", w.daveFailed.Load(), "skipped", w.skipped.Load(), "overflows", w.overflows.Load(),
-				"keyframe_requests", w.keyframes.Load(), "deepest_queue", w.deepest.Swap(0), "padded", w.padded.Load(), "shown", frames,
+				"keyframe_requests", w.keyframes.Load(), "deepest_queue", w.deepest.Swap(0), "padded", w.padded.Load(), "shown", frames, "direct", w.direct.Load(),
 				"video_kbps", int(float64(octets-lastBytes)*8/seconds/1000),
 				"received_fps", fmt.Sprintf("%.1f", float64(pictures-lastPictures)/seconds),
 				"decoded_fps", fmt.Sprintf("%.1f", float64(frames-lastShown)/seconds))
@@ -1674,6 +1682,12 @@ func (w *Watch) teardown() {
 	if in != nil {
 		in.Close()
 	}
+	// After its decoder: nothing presents into it any more.
+	w.mu.Lock()
+	surf := w.surf
+	w.surf = nil
+	w.mu.Unlock()
+	surf.free()
 	if audio != nil {
 		audio.stop()
 	}

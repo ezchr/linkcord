@@ -30,7 +30,7 @@ type pather struct {
 
 type coverer struct {
 	ctx                    driver.Device
-	pipelines              [2][3]*pipeline
+	pipelines              [2][4]*pipeline
 	texUniforms            *coverTexUniforms
 	colUniforms            *coverColUniforms
 	linearGradientUniforms *coverLinearGradientUniforms
@@ -386,7 +386,7 @@ func (p *pather) cover(mat materialType, isFBO bool, col f32color.RGBA, col1, co
 func (c *coverer) cover(mat materialType, isFBO bool, col f32color.RGBA, col1, col2 f32color.RGBA, scale, off f32.Point, uvTrans f32.Affine2D, coverScale, coverOff f32.Point) {
 	var uniforms *coverUniforms
 	switch mat {
-	case materialColor:
+	case materialColor, materialHole:
 		c.colUniforms.color = col
 		uniforms = &c.colUniforms.coverUniforms
 	case materialLinearGradient:

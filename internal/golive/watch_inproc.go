@@ -246,6 +246,17 @@ type SharedFrame struct {
 	size    image.Point
 	version atomic.Uint64
 	log     func(err error)
+	// surf is the stream's swap chain under the window, which may show
+	// in place of the texture: see VideoHole.
+	surf *videoSurface
+}
+
+// VideoHole is called by the renderer of a window shown through
+// DirectComposition each frame it draws the picture, with where it is: the
+// stream's own swap chain is placed there, under the window, and once it
+// shows, the window leaves a hole for it instead of drawing the texture.
+func (f *SharedFrame) VideoHole(tag uintptr, dst [4]float32, shown image.Rectangle) bool {
+	return f.surf.hole(tag, dst, shown)
 }
 
 // Size is the size of the picture.
@@ -292,19 +303,32 @@ func (d *hwDecoder) newSharedFrame(w, h int) *SharedFrame {
 }
 
 // decodeShared decodes the access unit au into f, which it reports whether
-// it wrote a picture to, raising its version.
-func (d *hwDecoder) decodeShared(au []byte, f *SharedFrame) (bool, error) {
+// it wrote a picture to, raising its version. With s, the picture is also
+// presented into the stream's swap chain under the window, and only there
+// when toTex is false; made reports a new swap chain, which the window must
+// place, or -1 when it failed.
+func (d *hwDecoder) decodeShared(au []byte, f *SharedFrame, s *videoSurface, toTex bool) (got bool, made int, err error) {
 	if len(au) == 0 {
-		return false, nil
+		return false, 0, nil
 	}
-	var got C.int
-	if C.lc_hwdec_decode_tex(d.c, (*C.uint8_t)(unsafe.Pointer(&au[0])), C.int(len(au)), f.t, &got) != 0 {
-		return false, errors.New("golive: the graphics card's decoder failed")
+	var g, m C.int
+	var r C.int
+	if s != nil {
+		out := f.t
+		if !toTex {
+			out = nil
+		}
+		r = C.lc_hwdec_decode_present(d.c, (*C.uint8_t)(unsafe.Pointer(&au[0])), C.int(len(au)), out, s.v, C.int(f.size.X), C.int(f.size.Y), &g, &m)
+	} else {
+		r = C.lc_hwdec_decode_tex(d.c, (*C.uint8_t)(unsafe.Pointer(&au[0])), C.int(len(au)), f.t, &g)
 	}
-	if got != 0 {
+	if r != 0 {
+		return false, 0, errors.New("golive: the graphics card's decoder failed")
+	}
+	if g != 0 && (s == nil || toTex) {
 		f.version.Add(1)
 	}
-	return got != 0, nil
+	return g != 0, int(m), nil
 }
 
 // writeShared decodes pic into the shared texture, at ow by oh, reporting
@@ -333,11 +357,34 @@ func (d *inprocDecoder) writeShared(pic []byte, ow, oh int) (bool, error) {
 		f.log = func(err error) {
 			w.log.Warn("the GUI cannot draw the stream from the graphics card; reading pictures back", "err", err)
 		}
+		w.mu.Lock()
+		if w.surf == nil && !w.noSurf {
+			w.surf = newVideoSurface()
+			w.noSurf = w.surf == nil
+		}
+		f.surf = w.surf
+		w.mu.Unlock()
 		d.tex = f
 	}
-	got, err := d.d.decodeShared(pic, d.tex)
+	// While a window places the stream, its pictures go to the screen from
+	// here; while the window shows them there, only there, and no frame is
+	// drawn for them.
+	surf := d.tex.surf
+	if !surf.use() {
+		surf = nil
+	}
+	direct := surf != nil && surf.direct()
+	got, made, err := d.d.decodeShared(pic, d.tex, surf, !direct)
 	if err != nil {
 		return false, err
+	}
+	if made < 0 && !surf.failed.Swap(true) {
+		w.log.Warn("the stream could not be shown under the window; drawing it in the window")
+	}
+	if direct && got && made == 0 {
+		w.frames.Add(1)
+		w.direct.Add(1)
+		return true, nil
 	}
 	if C.lc_hwdec_no_shared(d.d.c) != 0 {
 		d.noShared = true

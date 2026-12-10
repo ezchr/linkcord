@@ -423,7 +423,7 @@ func (r *VideoReceiver) decodeInto(pic []byte, ow, oh int) (bool, error) {
 			}
 			r.tex = f
 		}
-		got, err := r.dec.decodeShared(pic, r.tex)
+		got, _, err := r.dec.decodeShared(pic, r.tex, nil, true)
 		if err != nil {
 			return false, err
 		}

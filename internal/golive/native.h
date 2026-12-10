@@ -241,4 +241,40 @@ void lc_hwtex_free(lc_hwtex *t);
 int lc_hwdec_decode_tex(lc_hwdec *d, const uint8_t *au, int len, lc_hwtex *out, int *got);
 int lc_hwdec_no_shared(lc_hwdec *d);
 
+typedef struct lc_vsurf lc_vsurf;
+
+// lc_hwdec_decode_present is lc_hwdec_decode_tex with the picture also,
+// or only (out NULL), presented into v at ow by oh: vlayer_windows.cpp. It
+// sets *made when v's swap chain was made anew, which the window it is
+// placed in must show.
+int lc_hwdec_decode_present(lc_hwdec *d, const uint8_t *au, int len, lc_hwtex *out, lc_vsurf *v, int ow, int oh, int *got, int *made);
+
+// The video layer (vlayer_windows.cpp): a window's picture shown through
+// DirectComposition, with the streams watched under it, each presented by
+// its decoder without the window being drawn again.
+typedef struct lc_comp lc_comp;
+
+lc_vsurf *lc_vsurf_new(void);
+void lc_vsurf_free(lc_vsurf *v);
+// lc_vsurf_present copies src, a w by h texture of the device dev, into
+// v's swap chain, made again on dev at that size when it differs, and
+// presents it. It returns 1 when the swap chain is new, 0, or -1.
+int lc_vsurf_present(lc_vsurf *v, void *dev, void *ctx, void *src, int w, int h, int rgba);
+// lc_vsurf_state reports v's swap chain: how many were made, how many
+// pictures the last one was presented, and its size.
+void lc_vsurf_state(lc_vsurf *v, int *gen, long long *shown, int *w, int *h);
+
+// lc_comp_open shows the window hwnd through DirectComposition, with
+// *swapchain, a w by h swap chain of the Direct3D 11 device dev, on top: the
+// window draws into it. It returns NULL where that cannot be, as on
+// Windows 7.
+lc_comp *lc_comp_open(uintptr_t hwnd, void *dev, int w, int h, void **swapchain);
+void lc_comp_close(lc_comp *c);
+int lc_comp_commit(lc_comp *c);
+// lc_comp_place shows v under the window's picture, stretched from x0,y0 to
+// x1,y1 and clipped to cx0,cy0-cx1,cy1, in pixels of the window. It returns
+// 1 once its current swap chain shows, 0 before, -1 when it cannot.
+int lc_comp_place(lc_comp *c, lc_vsurf *v, float x0, float y0, float x1, float y1, int cx0, int cy0, int cx1, int cy1);
+void lc_comp_remove(lc_comp *c, lc_vsurf *v);
+
 #endif

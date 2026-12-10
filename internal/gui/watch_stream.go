@@ -341,6 +341,12 @@ func (c *chatView) layoutWatchedCard(gtx layout.Context, vs discord.VoiceState, 
 		b := frame.Size()
 		scale := min(float32(size.X)/float32(b.X), float32(size.Y)/float32(b.Y)) / gtx.Metric.PxPerDp
 		widget.Image{Src: *frame, Fit: widget.Contain, Position: layout.Center, Scale: scale}.Layout(igtx)
+		// Its pictures shown under the window, from the decoder, draw no
+		// frame: the window is drawn now and then for it to stay placed
+		// and its size told to the stream.
+		if s.w.Direct() {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second)})
+		}
 		if s.hover.Update(gtx.Source) {
 			c.layoutStreamInfo(gtx, s)
 		}

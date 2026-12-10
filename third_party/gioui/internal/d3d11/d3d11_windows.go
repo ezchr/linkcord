@@ -1056,6 +1056,32 @@ func (d *Device) CreateRenderTargetView(res *Resource) (*RenderTargetView, error
 	return target, nil
 }
 
+// CreateRenderTargetViewFormat makes a view of the 2D texture res as
+// format, as an sRGB view of a swap chain that cannot be sRGB itself.
+func (d *Device) CreateRenderTargetViewFormat(res *Resource, format uint32) (*RenderTargetView, error) {
+	// D3D11_RENDER_TARGET_VIEW_DESC: the format, the dimension
+	// (D3D11_RTV_DIMENSION_TEXTURE2D) and the union, whose first field is
+	// the mip slice.
+	desc := struct {
+		Format, ViewDimension uint32
+		Union                 [3]uint32
+	}{Format: format, ViewDimension: 4}
+	var target *RenderTargetView
+	r, _, _ := syscall.Syscall6(
+		d.Vtbl.CreateRenderTargetView,
+		4,
+		uintptr(unsafe.Pointer(d)),
+		uintptr(unsafe.Pointer(res)),
+		uintptr(unsafe.Pointer(&desc)),
+		uintptr(unsafe.Pointer(&target)),
+		0, 0,
+	)
+	if r != 0 {
+		return nil, ErrorCode{Name: "DeviceCreateRenderTargetView", Code: uint32(r)}
+	}
+	return target, nil
+}
+
 func (d *Device) CreateBlendState(desc *BLEND_DESC) (*BlendState, error) {
 	var state *BlendState
 	r, _, _ := syscall.Syscall(

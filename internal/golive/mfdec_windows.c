@@ -522,8 +522,10 @@ static ID3D11VideoProcessorInputView *dec_view(lc_hwdec *d, ID3D11Texture2D *tex
 
 // dec_render scales and converts the decoded picture s to ow by oh RGBA
 // into rgba, with rows ow*4 bytes apart, or, with out set, into that shared
-// texture of the same size. It returns 0 with *got set, or -1.
-static int dec_render(lc_hwdec *d, IMFSample *s, uint8_t *rgba, lc_hwtex *out, int ow, int oh, int *got) {
+// texture of the same size, and with v set presents it into v, setting
+// *made to 1 when v's swap chain is new and to -1 when v failed. It
+// returns 0 with *got set, or -1.
+static int dec_render(lc_hwdec *d, IMFSample *s, uint8_t *rgba, lc_hwtex *out, lc_vsurf *v, int ow, int oh, int *got, int *made) {
 	IMFMediaBuffer *b = NULL;
 	if (FAILED(IMFSample_GetBufferByIndex(s, 0, &b))) {
 		return -1;
@@ -561,6 +563,19 @@ static int dec_render(lc_hwdec *d, IMFSample *s, uint8_t *rgba, lc_hwtex *out, i
 		st.Enable = TRUE;
 		st.pInputSurface = i == 0 ? view : g->inview;
 		if (FAILED(ID3D11VideoContext_VideoProcessorBlt(d->vctx, g->vp, g->outview, 0, 1, &st))) {
+			goto done;
+		}
+	}
+	if (v) {
+		int r = lc_vsurf_present(v, d->dev, d->ctx, d->st[d->nst - 1].out, ow, oh, d->rgba);
+		if (r != 0) {
+			*made = r;
+		}
+		if (!out) {
+			// The picture goes to the screen only: nothing to give back.
+			ID3D11DeviceContext_Flush(d->ctx);
+			*got = r >= 0;
+			ret = 0;
 			goto done;
 		}
 	}
@@ -616,7 +631,7 @@ done:
 
 // dec_drain takes every picture the decoder has ready, rendering each into
 // rgba: the last one stays. It returns 0 or -1.
-static int dec_drain(lc_hwdec *d, uint8_t *rgba, lc_hwtex *out, int ow, int oh, int *got) {
+static int dec_drain(lc_hwdec *d, uint8_t *rgba, lc_hwtex *out, lc_vsurf *v, int ow, int oh, int *got, int *made) {
 	for (;;) {
 		MFT_OUTPUT_DATA_BUFFER ob;
 		memset(&ob, 0, sizeof ob);
@@ -647,7 +662,7 @@ static int dec_drain(lc_hwdec *d, uint8_t *rgba, lc_hwtex *out, int ow, int oh, 
 		} else if (FAILED(hr)) {
 			ret = -1;
 		} else if (ob.pSample) {
-			if (dec_render(d, ob.pSample, rgba, out, ow, oh, got) != 0) {
+			if (dec_render(d, ob.pSample, rgba, out, v, ow, oh, got, made) != 0) {
 				ret = -1;
 			}
 		}
@@ -663,8 +678,9 @@ static int dec_drain(lc_hwdec *d, uint8_t *rgba, lc_hwtex *out, int ow, int oh, 
 	}
 }
 
-static int dec_decode(lc_hwdec *d, const uint8_t *au, int len, uint8_t *rgba, lc_hwtex *out, int ow, int oh, int *got) {
+static int dec_decode(lc_hwdec *d, const uint8_t *au, int len, uint8_t *rgba, lc_hwtex *out, lc_vsurf *v, int ow, int oh, int *got, int *made) {
 	*got = 0;
+	*made = 0;
 	if (ow <= 0 || oh <= 0) {
 		return -1;
 	}
@@ -696,7 +712,7 @@ static int dec_decode(lc_hwdec *d, const uint8_t *au, int len, uint8_t *rgba, lc
 	d->ts += 166667;
 	HRESULT hr = IMFTransform_ProcessInput(d->t, 0, s, 0);
 	if (hr == MF_E_NOTACCEPTING) {
-		if (dec_drain(d, rgba, out, ow, oh, got) < 0) {
+		if (dec_drain(d, rgba, out, v, ow, oh, got, made) < 0) {
 			IMFSample_Release(s);
 			return -1;
 		}
@@ -706,15 +722,21 @@ static int dec_decode(lc_hwdec *d, const uint8_t *au, int len, uint8_t *rgba, lc
 	if (FAILED(hr)) {
 		return -1;
 	}
-	return dec_drain(d, rgba, out, ow, oh, got);
+	return dec_drain(d, rgba, out, v, ow, oh, got, made);
 }
 
 int lc_hwdec_decode(lc_hwdec *d, const uint8_t *au, int len, uint8_t *rgba, int ow, int oh, int *got) {
-	return dec_decode(d, au, len, rgba, NULL, ow, oh, got);
+	int made;
+	return dec_decode(d, au, len, rgba, NULL, NULL, ow, oh, got, &made);
 }
 
 int lc_hwdec_decode_tex(lc_hwdec *d, const uint8_t *au, int len, lc_hwtex *out, int *got) {
-	return dec_decode(d, au, len, NULL, out, out->w, out->h, got);
+	int made;
+	return dec_decode(d, au, len, NULL, out, NULL, out->w, out->h, got, &made);
+}
+
+int lc_hwdec_decode_present(lc_hwdec *d, const uint8_t *au, int len, lc_hwtex *out, lc_vsurf *v, int ow, int oh, int *got, int *made) {
+	return dec_decode(d, au, len, NULL, out, v, ow, oh, got, made);
 }
 
 // lc_hwdec_size reports the size of the picture shown, once known.

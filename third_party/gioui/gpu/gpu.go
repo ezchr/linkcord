@@ -72,6 +72,9 @@ type renderer struct {
 }
 
 type drawOps struct {
+	// tag is the window drawn into, when pictures may show under it
+	// through holes: see SetWindowTag.
+	tag          uintptr
 	reader       ops.Reader
 	states       []f32.Affine2D
 	transStack   []f32.Affine2D
@@ -218,6 +221,43 @@ type imageOpData struct {
 	filter byte
 }
 
+// videoHole is a shared image that a picture under the window may show in
+// place of (Linkcord's video layer).
+type videoHole interface {
+	// VideoHole is called each frame the image is drawn in the window tag,
+	// with where all of it is, in pixels of the window (x0, y0, x1, y1),
+	// and the part of it shown. It reports whether the picture under the
+	// window shows there: the image is then not drawn, and the window left
+	// transparent in its place.
+	VideoHole(tag uintptr, dst [4]float32, shown image.Rectangle) bool
+}
+
+// SetWindowTag has the images drawn that are a videoHole told where they
+// are in the window tag, which the picture of may show others under it; 0
+// draws them.
+func (g *gpu) SetWindowTag(tag uintptr) { g.drawOps.tag = tag }
+
+// holeFor reports whether the image painted, at dst in the window and shown
+// in shown, is a hole for a picture under the window: drawn only moved and
+// scaled, and not in a layer of its own, whose transparency would not reach
+// the window.
+func (d *drawOps) holeFor(state *drawState, t f32.Affine2D, dst f32.Rectangle, shown image.Rectangle) bool {
+	if d.tag == 0 || state.matType != materialTexture || state.image.shared == nil || len(d.opacityStack) > 0 {
+		return false
+	}
+	h, ok := state.image.shared.(videoHole)
+	if !ok {
+		return false
+	}
+	if sx, hx, _, hy, sy, _ := t.Elems(); hx != 0 || hy != 0 || sx <= 0 || sy <= 0 {
+		return false
+	}
+	// The image is drawn in whole pixels (materialFor): so is the picture
+	// under the window.
+	r := dst.Round()
+	return h.VideoHole(d.tag, [4]float32{float32(r.Min.X), float32(r.Min.Y), float32(r.Max.X), float32(r.Max.Y)}, shown)
+}
+
 // sharedImage is paint.SharedImage, which this package does not import.
 type sharedImage interface {
 	Size() image.Point
@@ -310,7 +350,7 @@ type texture struct {
 type blitter struct {
 	ctx                    driver.Device
 	viewport               image.Point
-	pipelines              [2][3]*pipeline
+	pipelines              [2][4]*pipeline
 	colUniforms            *blitColUniforms
 	texUniforms            *blitTexUniforms
 	linearGradientUniforms *blitLinearGradientUniforms
@@ -375,6 +415,10 @@ const (
 	materialColor materialType = iota
 	materialLinearGradient
 	materialTexture
+	// materialHole leaves the window transparent where it covers, for a
+	// picture shown under the window (see videoHole): it erases what is
+	// drawn there before, as much as it covers.
+	materialHole
 )
 
 // New creates a GPU for the given API.
@@ -698,7 +742,7 @@ func (b *blitter) release() {
 	}
 }
 
-func createColorPrograms(b driver.Device, vsSrc shader.Sources, fsSrc [3]shader.Sources, uniforms [3][]byte) (pipelines [2][3]*pipeline, err error) {
+func createColorPrograms(b driver.Device, vsSrc shader.Sources, fsSrc [3]shader.Sources, uniforms [3][]byte) (pipelines [2][4]*pipeline, err error) {
 	defer func() {
 		if err != nil {
 			for _, p := range pipelines {
@@ -795,6 +839,34 @@ func createColorPrograms(b driver.Device, vsSrc shader.Sources, fsSrc [3]shader.
 				vertBuffer = newUniformBuffer(b, u)
 			}
 			pipelines[i][materialLinearGradient] = &pipeline{pipe, vertBuffer}
+		}
+		{
+			// The color program, keeping of what is under it only what it
+			// does not cover: drawn in opaque black, it makes a hole.
+			var vertBuffer *uniformBuffer
+			fsh, err := b.NewFragmentShader(fsSrc[materialColor])
+			if err != nil {
+				return pipelines, err
+			}
+			defer fsh.Release()
+			pipe, err := b.NewPipeline(driver.PipelineDesc{
+				VertexShader:   vsh,
+				FragmentShader: fsh,
+				BlendDesc: driver.BlendDesc{
+					SrcFactor: driver.BlendFactorZero,
+					DstFactor: driver.BlendFactorOneMinusSrcAlpha,
+				},
+				VertexLayout: layout,
+				PixelFormat:  format,
+				Topology:     driver.TopologyTriangleStrip,
+			})
+			if err != nil {
+				return pipelines, err
+			}
+			if u := uniforms[materialColor]; u != nil {
+				vertBuffer = newUniformBuffer(b, u)
+			}
+			pipelines[i][materialHole] = &pipeline{pipe, vertBuffer}
 		}
 	}
 	return pipelines, nil
@@ -1258,6 +1330,9 @@ loop:
 
 			bounds := cl.Round()
 			mat := state.materialFor(bnd, off, partialTrans, bounds)
+			if d.holeFor(&state, t, bnd.Add(off), bounds) {
+				mat = material{material: materialHole, color: f32color.RGBA{A: 1}, opacity: 1, uvTrans: f32.AffineId()}
+			}
 
 			rect := state.cpath == nil || state.cpath.rect
 			if bounds.Min == (image.Point{}) && bounds.Max == d.viewport && rect && mat.opaque && (mat.material == materialColor) && len(d.opacityStack) == 0 {
@@ -1439,7 +1514,7 @@ func (b *blitter) blit(mat materialType, fbo bool, col f32color.RGBA, col1, col2
 	b.ctx.BindPipeline(p.pipeline)
 	var uniforms *blitUniforms
 	switch mat {
-	case materialColor:
+	case materialColor, materialHole:
 		b.colUniforms.color = col
 		uniforms = &b.colUniforms.blitUniforms
 	case materialTexture:

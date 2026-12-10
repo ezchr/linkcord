@@ -13,3 +13,7 @@ func (*SharedFrame) SharedTextureFailed(error)                         {}
 
 // SharedFrame is never given here: pictures come through Frame.
 func (*Watch) SharedFrame() *SharedFrame { return nil }
+
+// Direct reports whether pictures go to the screen without the window; they
+// never do here.
+func (*Watch) Direct() bool { return false }

@@ -178,6 +178,13 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 				return err
 			}
 			w.gpu = gpu
+			// Where the window's picture may leave holes for pictures under
+			// it, the renderer tells them where they show (Linkcord).
+			if t, ok := w.ctx.(interface{ windowTag() uintptr }); ok {
+				if g, ok := gpu.(interface{ SetWindowTag(uintptr) }); ok {
+					g.SetWindowTag(t.windowTag())
+				}
+			}
 		}
 		if w.gpu != nil {
 			if err := w.frame(frame, size); err != nil {
