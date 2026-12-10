@@ -333,10 +333,9 @@ type chatView struct {
 	// whether it floats, set before it is laid out.
 	panelReserve int
 	panelFloats  bool
-	// guildBar is the strip's scroll bar, and guildBarHover whether the
-	// pointer is over it.
-	guildBar      bool
-	guildBarHover bool
+	// guildStripHover is whether the pointer is over the server strip,
+	// where its scroll bar shows.
+	guildStripHover bool
 
 	composer    widget.Editor
 	typingUntil time.Time
@@ -1823,6 +1822,9 @@ func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
 	if across {
 		c.guildList.Axis = layout.Horizontal
 		c.updateGuildWheel(gtx)
+	} else {
+		// The strip may have been left with the pointer over it.
+		c.guildStripHover = false
 	}
 	elem := func(gtx layout.Context, i int) layout.Dimensions {
 		if i < head {
@@ -1870,8 +1872,8 @@ func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
 	}
 	var dims layout.Dimensions
 	if across {
-		// Across, its own bar on the side away from the window's edge, in
-		// a color that shows, and the wheel over all of it on top.
+		// Across, its own bar on the side away from the window's edge, and
+		// the wheel over all of it on top.
 		dims = c.guildList.List.Layout(gtx, len(entries)+head, elem)
 		c.guildWheelArea(gtx, dims.Size)
 	} else {
@@ -1881,7 +1883,7 @@ func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
 	if across {
 		// Last, over all the strip's other handlers, for its press to be
 		// its own.
-		c.layoutGuildStripBar(gtx, dims.Size)
+		c.layoutGuildStripBar(gtx, dims.Size, len(entries)+head)
 	}
 	return dims
 }

@@ -11,6 +11,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget/material"
 )
 
 // paneLayout is where the user put each bar of the window: the server list
@@ -185,14 +186,24 @@ func (c *chatView) along(p f32.Point) float32 {
 
 // updateGuildWheel scrolls the server strip with the wheel turned up and
 // down: Gio scrolls a list across only with a sideways wheel, or with
-// Shift. It takes what the list leaves, so it goes before the list.
+// Shift. It takes what the list leaves, so it goes before the list. It also
+// notes whether the pointer is over the strip, for its bar to show.
 func (c *chatView) updateGuildWheel(gtx layout.Context) {
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &c.guildWheel, Kinds: pointer.Scroll, ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}})
+		ev, ok := gtx.Event(pointer.Filter{Target: &c.guildWheel, Kinds: pointer.Scroll | pointer.Enter | pointer.Leave, ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}})
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Scroll {
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		switch e.Kind {
+		case pointer.Enter:
+			c.guildStripHover = true
+		case pointer.Leave, pointer.Cancel:
+			c.guildStripHover = false
+		case pointer.Scroll:
 			c.guildList.Position.Offset += int(e.Scroll.Y)
 			c.guildList.Position.BeforeEnd = true
 		}
@@ -208,63 +219,67 @@ func (c *chatView) guildWheelArea(gtx layout.Context, size image.Point) {
 	event.Op(gtx.Ops, &c.guildWheel)
 }
 
-// layoutGuildStripBar is the strip's scroll bar: at its top when the strip
-// is at the bottom of the window, at its bottom when at the top.
-func (c *chatView) layoutGuildStripBar(gtx layout.Context, size image.Point) {
-	pos := c.guildList.Position
-	if pos.Count == 0 || pos.Length <= size.X {
-		return
-	}
-	avg := float32(pos.Length) / float32(pos.Count)
-	start := (float32(pos.First)*avg + float32(pos.Offset)) / float32(pos.Length)
-	end := start + float32(size.X)/float32(pos.Length)
-	start, end = max(start, 0), min(end, 1)
-	h := gtx.Dp(4)
-	y := size.Y - h - gtx.Dp(1)
-	if c.u.appearance.Layout.normal().Servers == placeBottom {
-		y = gtx.Dp(1)
-	}
-	// Pressed or dragged, the bar moves the strip there, the thumb's middle
-	// under the pointer; over a strip of its own, wider than it looks.
-	hit := image.Rect(0, y-gtx.Dp(4), size.X, y+h+gtx.Dp(4))
-	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &c.guildBar, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Enter | pointer.Leave})
-		if !ok {
-			break
-		}
-		e, ok := ev.(pointer.Event)
-		if !ok {
-			continue
-		}
-		switch e.Kind {
-		case pointer.Enter:
-			c.guildBarHover = true
-		case pointer.Leave:
-			c.guildBarHover = false
-		case pointer.Press, pointer.Drag:
-			if e.Kind == pointer.Press {
-				gtx.Execute(pointer.GrabCmd{Tag: &c.guildBar, ID: e.PointerID})
-			}
-			f := e.Position.X/float32(size.X) - (end-start)/2
-			f = min(max(f, 0), 1-(end-start))
-			c.guildList.Position.First = 0
-			c.guildList.Position.Offset = int(f * float32(pos.Length))
-			c.guildList.Position.BeforeEnd = true
-			gtx.Execute(op.InvalidateCmd{})
+// layoutGuildStripBar is the scroll bar of the strip of n entries, size
+// big: along its top when the strip is at the bottom of the window, along
+// its bottom when at the top, clear of the icons and of the pills at the
+// window's edge. It is the server column's bar laid across, Gio's, so the
+// thumb drags from where it was taken and a press on the track centers the
+// strip there; as Discord's, it is hidden until the pointer is over the
+// strip, and then thin, with no track.
+func (c *chatView) layoutGuildStripBar(gtx layout.Context, size image.Point, n int) {
+	start, end := stripViewport(c.guildList.Position, n, size.X)
+	sb := material.Scrollbar(c.u.th, &c.guildList.Scrollbar)
+	sb.Track.Color = colorT{}
+	sb.Indicator.MinorWidth = unit.Dp(4)
+	sb.Indicator.CornerRadius = unit.Dp(2)
+	sb.Indicator.MajorMinLen = unit.Dp(32)
+	sb.Indicator.Color = colorT{}
+	sb.Indicator.HoverColor = withAlpha(colorText, 0x90)
+	if c.guildStripHover || c.guildList.Scrollbar.Dragging() {
+		sb.Indicator.Color = withAlpha(colorText, 0x50)
+		if c.guildList.Scrollbar.Dragging() {
+			sb.Indicator.Color = sb.Indicator.HoverColor
 		}
 	}
-	area := clip.Rect(hit).Push(gtx.Ops)
-	pointer.CursorPointer.Add(gtx.Ops)
-	event.Op(gtx.Ops, &c.guildBar)
-	area.Pop()
-	if c.guildBarHover {
-		h = gtx.Dp(6)
-		y = min(y, size.Y-h-gtx.Dp(1))
+	w := gtx.Dp(sb.Width())
+	y := size.Y - w
+	if c.paneLayout().Servers == placeBottom {
+		y = 0
 	}
-	track := image.Rect(0, y, size.X, y+h)
-	paint.FillShape(gtx.Ops, withAlpha(colorText, 0x18), clip.UniformRRect(track, h/2).Op(gtx.Ops))
-	thumb := image.Rect(int(start*float32(size.X)), y, int(end*float32(size.X)), y+h)
-	paint.FillShape(gtx.Ops, withAlpha(colorText, 0x70), clip.UniformRRect(thumb, h/2).Op(gtx.Ops))
+	t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+	bgtx := gtx
+	bgtx.Constraints = layout.Exact(image.Pt(size.X, w))
+	sb.Layout(bgtx, layout.Horizontal, start, end)
+	t.Pop()
+	if d := c.guildList.ScrollDistance(); d != 0 {
+		// The list was laid out before the bar moved it: the next frame
+		// shows it moved.
+		c.guildList.List.ScrollBy(d * float32(n))
+		gtx.Execute(op.InvalidateCmd{})
+	}
+}
+
+// stripViewport is the part of the strip shown, as fractions of its length
+// from start to end, as Gio's bars reckon it: the length is estimated from
+// the entries laid out, and the estimate's error is shared between the two
+// ends by how far each is from its own, for the thumb to meet each end of
+// the track at the ends of the strip.
+func stripViewport(pos layout.Position, n, size int) (start, end float32) {
+	if n <= 0 || pos.Length <= 0 {
+		return 0, 1
+	}
+	length := float32(pos.Length)
+	each := length / float32(n)
+	clamp := func(v float32) float32 { return min(max(v, 0), 1) }
+	start = clamp((float32(pos.First)*each + float32(pos.Offset)) / length)
+	end = clamp((float32(pos.First+pos.Count)*each + float32(pos.OffsetLast)) / length)
+	shown := end - start
+	if shown < 1 {
+		e := float32(size)/length - shown
+		start -= start / (1 - shown) * e
+		end += (1 - end) / (1 - shown) * e
+	}
+	return clamp(start), clamp(end)
 }
 
 // layoutPane lays out w in the rectangle r of the window, filled with bg.
