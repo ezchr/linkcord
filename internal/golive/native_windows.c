@@ -66,7 +66,9 @@ lc_encoder *lc_h264_open(int w, int h, int fps, int bitrate, int idr, int *err) 
 	p.iPicWidth = w;
 	p.iPicHeight = h;
 	p.iTargetBitrate = bitrate;
-	p.iMaxBitrate = bitrate * 3 / 2;
+	// A peak of 1.2 times the mean, as the graphics card's encoders are
+	// set (mfenc_windows.c): bursts over it queue on the way.
+	p.iMaxBitrate = bitrate * 6 / 5;
 	p.iRCMode = RC_BITRATE_MODE;
 	p.fMaxFrameRate = (float)fps;
 	p.iTemporalLayerNum = 1;
@@ -185,7 +187,7 @@ void lc_h264_set_bitrate(lc_encoder *c, int bitrate) {
 	b.iLayer = SPATIAL_LAYER_ALL;
 	b.iBitrate = bitrate;
 	(*c->enc)->SetOption(c->enc, ENCODER_OPTION_BITRATE, &b);
-	b.iBitrate = bitrate * 3 / 2;
+	b.iBitrate = bitrate * 6 / 5;
 	(*c->enc)->SetOption(c->enc, ENCODER_OPTION_MAX_BITRATE, &b);
 }
 
@@ -451,6 +453,9 @@ struct lc_capture {
 	int drawn;
 	HCURSOR cur;
 	int cx, cy, cw, ch;
+	// time is when the duplication's picture of the last grab was made, 0
+	// when not known.
+	int64_t time;
 };
 
 lc_capture *lc_capture_open(uintptr_t hwnd, int x, int y, int w, int h, int cursor) {
@@ -604,6 +609,7 @@ const uint8_t *lc_capture_grab(lc_capture *c, int *w, int *h, int *stride, int *
 	// Screens are captured in their own pixels, as the pointer is placed.
 	HANDLE old = lc_dpi_aware();
 	c->changed = 1;
+	c->time = 0;
 	const uint8_t *pix = grab(c, w, h, stride, gone);
 	lc_dpi_restore(old);
 	*changed = c->changed;
@@ -791,6 +797,7 @@ static const uint8_t *grab(lc_capture *c, int *w, int *h, int *stride, int *gone
 			if (fresh || seq != c->seq) {
 				memcpy(c->bits, pix, (size_t)pw * ph * 4);
 				c->seq = seq;
+				c->time = lc_dupl_time(c->dupl);
 				c->drawn = 0;
 				if (c->cursor) {
 					draw_cursor(c, c->x, c->y);
@@ -813,6 +820,14 @@ done:
 	*h = c->bh;
 	*stride = c->bw * 4;
 	return c->bits;
+}
+
+int64_t lc_capture_time(lc_capture *c) {
+	return c->time;
+}
+
+int lc_capture_wait(lc_capture *c, int timeout) {
+	return c->dupl ? lc_dupl_wait(c->dupl, timeout) : -1;
 }
 
 int lc_capture_duplicates(lc_capture *c) {

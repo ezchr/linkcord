@@ -12,7 +12,6 @@ import (
 	"image"
 	"log/slog"
 	"math/big"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -22,8 +21,8 @@ import (
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/utils/ws"
 	"github.com/ayn2op/arikawa/v3/voice/voicegateway"
-	"github.com/thomas-vilte/dave-go/session"
 	"github.com/ezchr/linkcord/internal/opus"
+	"github.com/thomas-vilte/dave-go/session"
 )
 
 // Stream is a screen or a window being shared.
@@ -56,13 +55,13 @@ type Stream struct {
 	reconnecting atomic.Bool
 	reconnects   []time.Time
 
-	cancel  context.CancelFunc
-	done    chan struct{}
+	cancel context.CancelFunc
+	done   chan struct{}
 	// keyframeInterval is how often the server wants keyframes, 0 if it
 	// did not say.
 	keyframeInterval atomic.Int64
-	stopped atomic.Bool
-	preview atomic.Pointer[image.RGBA]
+	stopped          atomic.Bool
+	preview          atomic.Pointer[image.RGBA]
 	// previewW is how wide the preview is shown, in pixels, for it to be
 	// made as wide.
 	previewW atomic.Int32
@@ -88,6 +87,13 @@ type Stream struct {
 
 	// seen are the kinds of events of the stream's gateway logged.
 	seen map[string]bool
+
+	// sinkPixels is the most pixels a viewer shows the stream at, as the
+	// stream server tells in its media sink wants (op 15), 0 if it did not;
+	// sinkQuality the quality it wants of the video, 0 to 100, -1 if it did
+	// not say.
+	sinkPixels  atomic.Int64
+	sinkQuality atomic.Int32
 }
 
 // Start starts streaming the source of p.
@@ -115,6 +121,7 @@ func Start(ctx context.Context, p Params) (*Stream, error) {
 	}
 	q := p.Quality
 	s.quality.Store(&q)
+	s.sinkQuality.Store(-1)
 	ok := false
 	defer func() {
 		if !ok {
@@ -428,6 +435,8 @@ func (s *Stream) watch() {
 				s.requestKeyframe()
 			case *sessionUpdateEvent:
 				s.setKeyframeInterval(data.KeyframeInterval)
+			case *voicegateway.MediaSinkWantsCommand:
+				s.sinkWants(*data)
 			}
 		case <-s.m().keyframe:
 			s.requestKeyframe()
@@ -435,6 +444,77 @@ func (s *Stream) watch() {
 			return
 		}
 	}
+}
+
+// sinkWants reads what the viewers want of the video, which the stream
+// server sends the streamer as op 15: the quality of each SSRC, 0 to 100
+// ("any" for all), and in pixelCounts how many pixels each is shown at, the
+// largest viewer's. As Discord's client, a change of under 5% in the pixels
+// is not taken, for a viewer resizing a window not to move the bitrate on
+// every step.
+func (s *Stream) sinkWants(w voicegateway.MediaSinkWantsCommand) {
+	c := s.c()
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	r := c.ready
+	c.mu.Unlock()
+	if r == nil || len(r.Streams) == 0 {
+		return
+	}
+	key := fmt.Sprint(r.Streams[0].SSRC)
+	quality := int32(-1)
+	if v, ok := w[key].(float64); ok {
+		quality = int32(v)
+	} else if v, ok := w["any"].(float64); ok {
+		quality = int32(v)
+	}
+	var pixels int64
+	if pc, ok := w["pixelCounts"].(map[string]any); ok {
+		if v, ok := pc[key].(float64); ok {
+			pixels = int64(v)
+		} else {
+			for _, v := range pc {
+				if f, ok := v.(float64); ok {
+					pixels = max(pixels, int64(f))
+				}
+			}
+		}
+	}
+	old := s.sinkPixels.Load()
+	if old > 0 && pixels > 0 {
+		if r := float64(pixels) / float64(old); r >= 0.95 && r <= 1.05 {
+			pixels = old
+		}
+	}
+	s.sinkPixels.Store(pixels)
+	if s.sinkQuality.Swap(quality) != quality || old != pixels {
+		s.log.Info("stream viewers want", "quality", quality, "pixels", pixels)
+	}
+}
+
+// viewerBitrate is full, the bitrate of w by h at fps, cut to what the
+// viewers show of it, as Discord's quality manager does (getGoliveQuality):
+// in proportion to the pixels of the largest viewer against those encoded,
+// down to 0.02 bit a pixel a picture, rather than lowering the resolution.
+// A 1080p stream counts as 720p's pixels, as Discord's reports it, for a
+// viewer at 720p to get it all. A quality under 100 asked for cuts it in
+// proportion too.
+func (s *Stream) viewerBitrate(full, w, h, fps int) int {
+	b := full
+	encoded := int64(w) * int64(h)
+	if h >= 1080 {
+		encoded = min(encoded, 1280*720)
+	}
+	floor := min(int(0.02*float64(w)*float64(h)*float64(fps)), full)
+	if px := s.sinkPixels.Load(); px > 0 && px < encoded {
+		b = max(int(int64(full)*px/encoded), floor)
+	}
+	if q := s.sinkQuality.Load(); q > 0 && q < 100 {
+		b = min(b, max(full*int(q)/100, floor))
+	}
+	return max(b, 300_000)
 }
 
 // setKeyframeInterval keeps the keyframe interval the server asked for, in
@@ -530,6 +610,9 @@ type encodeStats struct {
 // graphics card captures, converts and encodes (gpuCapture); otherwise the
 // processor converts, each picture split across the cores.
 func (s *Stream) loop(capt *capturer) {
+	// One thread captures, which the duplication and the multimedia class
+	// scheduler both want.
+	defer mmcssThread()()
 	jobs := make(chan streamFrame, 1)
 	free := make(chan []byte, 4)
 	var st encodeStats
@@ -587,8 +670,7 @@ func (s *Stream) loop(capt *capturer) {
 		}
 	}()
 	fps := max(s.q().FPS, 1)
-	tick := time.NewTicker(time.Second / time.Duration(fps))
-	defer tick.Stop()
+	interval := time.Second / time.Duration(fps)
 	report := time.NewTicker(time.Second)
 	defer report.Stop()
 
@@ -599,8 +681,13 @@ func (s *Stream) loop(capt *capturer) {
 	var (
 		ow, oh     int
 		srcW, srcH int
-		start      = time.Now()
-		lastThumb  time.Time
+		// start is when the stream's time begins, and lastAt the time of the
+		// last picture handed over, both in microseconds of qpcMicros.
+		start, lastAt = qpcMicros(), int64(-1)
+		// due is the soonest the next picture may be taken, for the rate to
+		// stay under fps; polled when the last grab was.
+		due, polled time.Time
+		lastThumb   time.Time
 		// lastFrame is when a picture was last handed over, haveLast whether
 		// the encoder has one to send again, wantFrame whether a viewer
 		// asked for one and idr whether as a keyframe.
@@ -682,13 +769,42 @@ func (s *Stream) loop(capt *capturer) {
 			// starts with.
 			if f := max(s.q().FPS, 1); f != fps {
 				fps = f
-				tick.Reset(time.Second / time.Duration(fps))
+				interval = time.Second / time.Duration(fps)
+				due = time.Time{}
 			}
 			srcW, srcH = 0, 0
 			haveLast, wantFrame, idr = false, true, true
 			continue
-		case <-tick.C:
+		default:
 		}
+		// The picture is taken when the source has a new one, as Discord's
+		// capture does, rather than on a timer of its own, which took it up
+		// to a whole picture late and unevenly. One that comes sooner than
+		// the rate allows waits until due, and the newest by then is taken.
+		// With nothing new, the grab is made once a picture's time all the
+		// same: for the pointer, which the capture draws, and to send the
+		// last picture again. A keyframe asked for is not waited for, once
+		// there is a picture to send.
+		if !wantFrame || !haveLast {
+			if d := time.Until(due); d > 0 {
+				time.Sleep(min(d, interval))
+				continue
+			}
+			if left := time.Until(polled.Add(interval)); left > 0 {
+				var r int
+				if gpu != nil {
+					r = gpu.wait(left)
+				} else {
+					r = capt.wait(left)
+				}
+				if r < 0 {
+					time.Sleep(left)
+				}
+			}
+		}
+		polled = time.Now()
+		grabAt := qpcMicros()
+		var capturedAt int64
 
 		if gpu != nil && !gpuOK.Load() {
 			s.log.Info("the graphics card cannot encode its own pictures; the processor converts them")
@@ -733,6 +849,7 @@ func (s *Stream) loop(capt *capturer) {
 					}
 					job = streamFrame{tex: tex, dev: dev, w: ow, h: oh, nv12: true}
 					fresh = true
+					capturedAt = gpu.time()
 					if now := time.Now(); now.Sub(lastThumb) >= previewEvery && s.previewWanted(now) {
 						lastThumb = now
 						tw := min(int(s.previewW.Load()), w)
@@ -762,6 +879,7 @@ func (s *Stream) loop(capt *capturer) {
 				resize(pic.w, pic.h)
 				c0 := time.Now()
 				nv12 := wantNV12.Load()
+				capturedAt = capt.time()
 				job = streamFrame{buf: buffer(ow * oh * 3 / 2), w: ow, h: oh, nv12: nv12}
 				pic.toYUV(job.buf, ow, oh, nv12)
 				convertTime += time.Since(c0)
@@ -784,13 +902,24 @@ func (s *Stream) loop(capt *capturer) {
 			empty++
 			// Nothing changed on the screen, so the capture has nothing new.
 			// The last picture is sent again when a keyframe is asked for,
-			// and every second, so that a viewer who joins a still screen
-			// sees it at once.
-			if !haveLast || !wantFrame && time.Since(lastFrame) < time.Second {
+			// and every staleResend, as Discord's capture does of a window
+			// that stopped drawing, so that a viewer who joins a still
+			// screen sees it at once.
+			if !haveLast || !wantFrame && time.Since(lastFrame) < staleResend {
 				continue
 			}
 		}
-		job.elapsed, job.idr, job.fps = time.Since(start), idr, fps
+		// The picture is timed when it was made, as the source says, rather
+		// than after it was converted; a time the source does not know, or
+		// far from now, is that of the grab.
+		at := capturedAt
+		if at <= 0 || at > grabAt+5_000 || grabAt-at > 200_000 {
+			at = grabAt
+		}
+		at = max(at, lastAt+1000, start)
+		lastAt = at
+		due = maxTime(due.Add(interval), time.Now().Add(interval/2))
+		job.elapsed, job.idr, job.fps = time.Duration(at-start)*time.Microsecond, idr, fps
 		wantFrame, idr, lastFrame = false, false, time.Now()
 		select {
 		case jobs <- job:
@@ -802,12 +931,24 @@ func (s *Stream) loop(capt *capturer) {
 	}
 }
 
+// staleResend is how often the last picture is sent again while the source
+// has nothing new: Discord's videoHookStaleFrameTimeoutMs.
+const staleResend = 500 * time.Millisecond
+
+// maxTime is the later of a and b.
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
 // encodeLoop encodes, encrypts and sends the pictures of jobs until it is
 // closed, on one OS thread, which the graphics card's encoder needs. Each
 // buffer it is done with goes to free.
 func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *encodeStats, wantNV12, gpuOK *atomic.Bool) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
+	// One thread, which the encoder needs, and which sends the packets too.
+	defer mmcssThread()()
 	var (
 		// encFPS is the rate the encoder was opened for.
 		encFPS  int
@@ -832,7 +973,7 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 			enc.close()
 		}
 	}()
-	var rateAt, idrWanted time.Time
+	var rateAt, rateChanged, idrWanted time.Time
 	rateNow := 0
 	for job := range jobs {
 		if s.stopped.Load() {
@@ -908,18 +1049,21 @@ func (s *Stream) encodeLoop(jobs <-chan streamFrame, free chan<- []byte, st *enc
 			st.name.Store(&name)
 			s.log.Info("stream encoder", "encoder", enc.name, "hardware", enc.hardware(), "size", fmt.Sprintf("%dx%d", job.w, job.h), "fps", fps)
 		}
-		// The bitrate follows what gets through to the viewers, checked
-		// once a second.
-		if s.m() != nil && time.Since(rateAt) > time.Second {
+		// The bitrate follows what gets through to the viewers and what
+		// they show of it, checked four times a second: lowered at once, as
+		// the delay-based estimate asks as soon as a queue builds up, and
+		// raised once a second at most.
+		if s.m() != nil && time.Since(rateAt) > 250*time.Millisecond {
 			rateAt = time.Now()
-			if want := s.m().targetBitrate(q.bitrate(job.w, job.h)); want != rateNow {
-				if rateNow == 0 || abs(want-rateNow)*20 > rateNow {
+			full := s.viewerBitrate(q.bitrate(job.w, job.h), job.w, job.h, fps)
+			if want := s.m().targetBitrate(full); want != rateNow {
+				if rateNow == 0 || abs(want-rateNow)*20 > rateNow && (want < rateNow || time.Since(rateChanged) >= time.Second) {
 					enc.setBitrate(want)
 					s.m().paceBps.Store(int64(want))
 					if rateNow != 0 {
 						s.log.Info("stream bitrate", "bps", want)
 					}
-					rateNow = want
+					rateNow, rateChanged = want, time.Now()
 				}
 			}
 		}
@@ -1086,6 +1230,7 @@ func (s *Stream) SetSound(on bool) {
 // soundLoop encodes the sound captured to Opus, 20 ms at a time, encrypts
 // it and sends it.
 func (s *Stream) soundLoop(pcm <-chan []int16, quit <-chan struct{}) {
+	defer mmcssThread()()
 	const frame = 960 * 2 // 20 ms of stereo at 48 kHz
 	enc, err := opus.NewEncoder(opus.EncoderConfig{SampleRate: 48000, Channels: 2, Application: opus.Audio, Bitrate: 128000, Complexity: 10})
 	if err != nil {

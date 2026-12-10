@@ -19,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -185,6 +186,20 @@ func (g *gpuCapture) previewInto(img *image.RGBA) bool {
 }
 
 func (g *gpuCapture) close() { C.lc_gpucap_close(g.g) }
+
+// wait waits up to d for the source to have a new picture: 1 when it
+// has, 0 when not, -1 when it cannot be waited for.
+func (g *gpuCapture) wait(d time.Duration) int {
+	return int(C.lc_gpucap_wait(g.g, C.int(max(d.Milliseconds(), 0))))
+}
+
+// time is when the picture of the last grab was made, in microseconds of
+// qpcMicros, 0 when it is not new or not known.
+func (g *gpuCapture) time() int64 { return int64(C.lc_gpucap_time(g.g)) }
+
+// qpcMicros is the performance counter in microseconds: the clock of the
+// times pictures are captured at.
+func qpcMicros() int64 { return int64(C.lc_qpc_us()) }
 
 // method names how pictures are taken.
 func (g *gpuCapture) method() string {
@@ -408,6 +423,14 @@ func (c *capturer) grab() (p picture, ok, gone bool) {
 }
 
 func (c *capturer) close() { C.lc_capture_close(c.c) }
+
+// wait and time are gpuCapture's, for the duplicated screen; a window, or
+// a screen GDI captures, cannot be waited for.
+func (c *capturer) wait(d time.Duration) int {
+	return int(C.lc_capture_wait(c.c, C.int(max(d.Milliseconds(), 0))))
+}
+
+func (c *capturer) time() int64 { return int64(C.lc_capture_time(c.c)) }
 
 // release lets go of the screen's duplication, for the graphics card's
 // capture, which cannot duplicate it while this holds it.

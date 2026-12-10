@@ -25,6 +25,11 @@ static const GUID lc_IID_Access = {0xa9b3d012, 0x3df2, 0x4ee3, {0xb8, 0xd1, 0x86
 static const GUID lc_IID_Closable = {0x30d5a829, 0x7fa4, 0x4026, {0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e}};
 static const GUID lc_IID_DXGIDevice = {0x54ec77fa, 0x1377, 0x44e6, {0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}};
 static const GUID lc_IID_Texture = {0x6f15aaf2, 0xd208, 0x4e89, {0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}};
+// What the handler of the pool's FrameArrived answers to: IUnknown,
+// IAgileObject, and TypedEventHandler<Direct3D11CaptureFramePool, Object>.
+static const GUID lc_IID_Unknown = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID lc_IID_Agile = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
+static const GUID lc_IID_FrameArrived = {0x51a947f7, 0x79cf, 0x5a3e, {0xa3, 0xa5, 0x12, 0x89, 0xcf, 0xa6, 0xdf, 0xe8}};
 
 typedef struct {
 	int w, h;
@@ -55,6 +60,9 @@ typedef HRESULT(STDMETHODCALLTYPE *m_pool_new)(void *, void *, int, int, lc_size
 typedef HRESULT(STDMETHODCALLTYPE *m_pool_recreate)(void *, void *, int, int, lc_size);
 typedef HRESULT(STDMETHODCALLTYPE *m_session_new)(void *, void *, void **);
 typedef HRESULT(STDMETHODCALLTYPE *m_get_interface)(void *, REFIID, void **);
+typedef HRESULT(STDMETHODCALLTYPE *m_time)(void *, int64_t *);
+typedef HRESULT(STDMETHODCALLTYPE *m_add_handler)(void *, void *, int64_t *);
+typedef HRESULT(STDMETHODCALLTYPE *m_remove_handler)(void *, int64_t);
 
 #define LC_QI(o, iid, out) LC_CALL(o, 0, m_qi, iid, out)
 #define LC_FREE(p) \
@@ -109,10 +117,66 @@ static HRESULT factory(const WCHAR *name, UINT32 len, REFIID iid, void **out) {
 	return hr;
 }
 
+// lc_arrived is the handler of the pool's FrameArrived, which sets an
+// event: the capture waits on it for the next picture rather than asking
+// for one at a fixed rate, as Discord's does. The pool is free-threaded,
+// and calls it on a thread of its own.
+typedef struct lc_arrived lc_arrived;
+typedef struct {
+	HRESULT(STDMETHODCALLTYPE *QueryInterface)(lc_arrived *, REFIID, void **);
+	ULONG(STDMETHODCALLTYPE *AddRef)(lc_arrived *);
+	ULONG(STDMETHODCALLTYPE *Release)(lc_arrived *);
+	HRESULT(STDMETHODCALLTYPE *Invoke)(lc_arrived *, void *, void *);
+} lc_arrived_vtbl;
+struct lc_arrived {
+	const lc_arrived_vtbl *lpVtbl;
+	LONG refs;
+	HANDLE event;
+};
+
+static HRESULT STDMETHODCALLTYPE arrived_qi(lc_arrived *a, REFIID iid, void **out) {
+	if (IsEqualGUID(iid, &lc_IID_Unknown) || IsEqualGUID(iid, &lc_IID_Agile) || IsEqualGUID(iid, &lc_IID_FrameArrived)) {
+		InterlockedIncrement(&a->refs);
+		*out = a;
+		return S_OK;
+	}
+	*out = NULL;
+	return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE arrived_addref(lc_arrived *a) {
+	return (ULONG)InterlockedIncrement(&a->refs);
+}
+
+static ULONG STDMETHODCALLTYPE arrived_release(lc_arrived *a) {
+	LONG n = InterlockedDecrement(&a->refs);
+	if (n == 0) {
+		CloseHandle(a->event);
+		free(a);
+	}
+	return (ULONG)n;
+}
+
+static HRESULT STDMETHODCALLTYPE arrived_invoke(lc_arrived *a, void *pool, void *args) {
+	(void)pool;
+	(void)args;
+	SetEvent(a->event);
+	return S_OK;
+}
+
+static const lc_arrived_vtbl arrived_vtbl = {arrived_qi, arrived_addref, arrived_release, arrived_invoke};
+
 struct lc_wgc {
 	void *device, *item, *pool, *session;
 	void *frame; // held while its texture is read
 	lc_size size;
+	// arrived is told of each picture, registered as token; NULL where it
+	// could not be, and the capture is polled as before.
+	lc_arrived *arrived;
+	int64_t token;
+	// time is when the last picture was made, in microseconds of the
+	// performance counter.
+	int64_t time;
 };
 
 // closed closes a WinRT object, which its last reference alone does not.
@@ -130,6 +194,11 @@ void lc_wgc_close(lc_wgc *c) {
 	}
 	closed(c->frame);
 	LC_FREE(c->frame);
+	if (c->arrived) {
+		LC_CALL(c->pool, 9, m_remove_handler, c->token);
+		arrived_release(c->arrived);
+		c->arrived = NULL;
+	}
 	closed(c->session);
 	LC_FREE(c->session);
 	closed(c->pool);
@@ -176,6 +245,20 @@ static lc_wgc *wgc_open(void *dev, HWND hwnd, HMONITOR monitor) {
 		if (GetEnvironmentVariableW(L"LINKCORD_WGC_BORDER", NULL, 0) == 0) {
 			goto done;
 		}
+	}
+	// FrameArrived (IDirect3D11CaptureFramePool's eighth method), before
+	// capturing starts, for the first picture to be told of too.
+	lc_arrived *a = calloc(1, sizeof *a);
+	if (a && (a->event = CreateEventW(NULL, FALSE, FALSE, NULL))) {
+		a->lpVtbl = &arrived_vtbl;
+		a->refs = 1;
+		if (SUCCEEDED(LC_CALL(c->pool, 8, m_add_handler, a, &c->token))) {
+			c->arrived = a;
+		} else {
+			arrived_release(a);
+		}
+	} else {
+		free(a);
 	}
 	ok = SUCCEEDED(LC_CALL(c->session, 6, m_none));
 done:
@@ -233,6 +316,10 @@ int lc_wgc_next(lc_wgc *c, void **tex) {
 		r = SUCCEEDED(LC_CALL(c->pool, 6, m_pool_recreate, c->device, LC_BGRA, LC_BUFFERS, size)) ? 0 : -1;
 	} else if (SUCCEEDED(LC_CALL(frame, 6, m_out, &surface)) && SUCCEEDED(LC_QI(surface, &lc_IID_Access, &access)) &&
 	           SUCCEEDED(LC_CALL(access, 3, m_get_interface, &lc_IID_Texture, tex))) {
+		// SystemRelativeTime: when the compositor made it, in 100 ns of
+		// the performance counter.
+		int64_t t = 0;
+		c->time = SUCCEEDED(LC_CALL(frame, 7, m_time, &t)) && t > 0 ? t / 10 : lc_qpc_us();
 		c->frame = frame;
 		frame = NULL;
 		r = 1;
@@ -247,4 +334,17 @@ int lc_wgc_next(lc_wgc *c, void **tex) {
 void lc_wgc_done(lc_wgc *c) {
 	closed(c->frame);
 	LC_FREE(c->frame);
+}
+
+int64_t lc_wgc_time(lc_wgc *c) {
+	return c->time;
+}
+
+// lc_wgc_wait waits up to timeout milliseconds for a picture to arrive: 1
+// when one did, 0 when none did, -1 when it cannot be waited for.
+int lc_wgc_wait(lc_wgc *c, int timeout) {
+	if (!c->arrived) {
+		return -1;
+	}
+	return WaitForSingleObject(c->arrived->event, (DWORD)timeout) == WAIT_OBJECT_0 ? 1 : 0;
 }

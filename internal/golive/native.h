@@ -92,6 +92,17 @@ const uint8_t *lc_capture_grab(lc_capture *c, int *w, int *h, int *stride, int *
 // desktop duplication rather than GDI.
 int lc_capture_duplicates(lc_capture *c);
 
+// lc_capture_wait waits up to timeout milliseconds for the duplicated
+// screen to change: 1 when it did, 0 when it did not, -1 when it cannot be
+// waited for (GDI). lc_capture_time is when the picture of the last grab
+// was made, in microseconds of the performance counter, 0 if not known.
+int lc_capture_wait(lc_capture *c, int timeout);
+int64_t lc_capture_time(lc_capture *c);
+
+// lc_qpc_us is the performance counter now, in microseconds: the clock
+// pictures captured are timed by.
+int64_t lc_qpc_us(void);
+
 // lc_capture_release ends the capture's duplication of the screen, which
 // the next grab begins again. A program can duplicate a screen only once:
 // the graphics card's capture cannot while this one holds it.
@@ -106,6 +117,10 @@ lc_wgc *lc_wgc_open_window(void *dev, uintptr_t hwnd);
 int lc_wgc_next(lc_wgc *c, void **tex);
 void lc_wgc_done(lc_wgc *c);
 void lc_wgc_close(lc_wgc *c);
+// lc_wgc_wait waits up to timeout milliseconds for a picture, as
+// lc_capture_wait; lc_wgc_time is when the last one taken was made.
+int lc_wgc_wait(lc_wgc *c, int timeout);
+int64_t lc_wgc_time(lc_wgc *c);
 
 // lc_dpi_aware has the calling thread see screens in their own pixels and
 // returns what lc_dpi_restore takes to undo it.
@@ -127,6 +142,11 @@ int lc_dupl_grab(lc_dupl *d, const uint8_t **pix, int *w, int *h);
 // lc_dupl_seq counts the pictures lc_dupl_grab has had: the same number
 // means the same picture.
 int lc_dupl_seq(lc_dupl *d);
+
+// lc_dupl_wait waits up to timeout milliseconds for the screen to change,
+// as lc_capture_wait; lc_dupl_time is when the picture kept was made.
+int lc_dupl_wait(lc_dupl *d, int timeout);
+int64_t lc_dupl_time(lc_dupl *d);
 
 void lc_dupl_close(lc_dupl *d);
 
@@ -155,6 +175,12 @@ int lc_gpucap_convert(lc_gpucap *g, int ow, int oh, int *slot);
 void *lc_gpucap_device(lc_gpucap *g);
 int lc_gpucap_gen(lc_gpucap *g);
 int lc_gpucap_wgc(lc_gpucap *g);
+
+// lc_gpucap_wait waits up to timeout milliseconds for a new picture, as
+// lc_capture_wait; lc_gpucap_time is when the picture of the last grab was
+// made, 0 when it is not a new one or not known.
+int lc_gpucap_wait(lc_gpucap *g, int timeout);
+int64_t lc_gpucap_time(lc_gpucap *g);
 void *lc_gpucap_texture(lc_gpucap *g, int slot);
 
 // lc_gpucap_preview scales the last picture to w by h RGBA into rgba.

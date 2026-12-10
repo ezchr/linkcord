@@ -72,6 +72,21 @@ static int load(void) {
 	return create_factory && create_device;
 }
 
+// qpc_us turns a time of the performance counter into microseconds.
+static int64_t qpc_us(int64_t t) {
+	static LARGE_INTEGER f;
+	if (!f.QuadPart) {
+		QueryPerformanceFrequency(&f);
+	}
+	return t / f.QuadPart * 1000000 + t % f.QuadPart * 1000000 / f.QuadPart;
+}
+
+int64_t lc_qpc_us(void) {
+	LARGE_INTEGER q;
+	QueryPerformanceCounter(&q);
+	return qpc_us(q.QuadPart);
+}
+
 struct lc_dupl {
 	// x and y are the top left of the screen on the desktop.
 	int x, y;
@@ -97,6 +112,9 @@ struct lc_dupl {
 	int gpu;
 	ID3D11Texture2D *gframe;
 	int gen;
+	// time is when the picture kept was made, in microseconds of the
+	// performance counter, 0 when not known.
+	int64_t time;
 	// worked reports whether the screen was ever duplicated, and retry when
 	// to try again after it stopped, as it does when a game changes the
 	// resolution or Windows shows its secure desktop.
@@ -289,8 +307,8 @@ static int keep(lc_dupl *d, ID3D11Texture2D *tex) {
 }
 
 // next takes the next picture of the screen, if it changed within timeout
-// milliseconds. It returns -1 when the screen cannot be duplicated, and 0
-// otherwise.
+// milliseconds. It returns -1 when the screen cannot be duplicated, 1 when
+// something changed, the pointer alone included, and 0 otherwise.
 static int next(lc_dupl *d, UINT timeout) {
 	DXGI_OUTDUPL_FRAME_INFO info;
 	IDXGIResource *res = NULL;
@@ -315,6 +333,11 @@ static int next(lc_dupl *d, UINT timeout) {
 			kept = keep(d, tex);
 			ID3D11Texture2D_Release(tex);
 		}
+		// When it was presented, rather than when it is read: the picture
+		// is timed as it was shown.
+		if (kept > 0) {
+			d->time = qpc_us(info.LastPresentTime.QuadPart);
+		}
 	}
 	IDXGIResource_Release(res);
 	IDXGIOutputDuplication_ReleaseFrame(d->dup);
@@ -322,7 +345,7 @@ static int next(lc_dupl *d, UINT timeout) {
 		release(d);
 		return -1;
 	}
-	return 0;
+	return 1;
 }
 
 // next_wgc takes the newest picture of d->wgc, if there is one. It starts
@@ -339,6 +362,9 @@ static int next_wgc(lc_dupl *d) {
 	}
 	int kept = keep(d, tex);
 	ID3D11Texture2D_Release((ID3D11Texture2D *)tex);
+	if (kept > 0) {
+		d->time = lc_wgc_time(d->wgc);
+	}
 	lc_wgc_done(d->wgc);
 	if (kept < 0) {
 		release(d);
@@ -402,6 +428,22 @@ int lc_dupl_seq(lc_dupl *d) {
 	return d->seq;
 }
 
+int64_t lc_dupl_time(lc_dupl *d) {
+	return d->time;
+}
+
+int lc_dupl_wait(lc_dupl *d, int timeout) {
+	if (d->wgc) {
+		return lc_wgc_wait(d->wgc, timeout);
+	}
+	if (d->dup) {
+		// The picture that comes is kept at once, and the grab after finds
+		// it there.
+		return next(d, (UINT)timeout);
+	}
+	return -1;
+}
+
 void lc_dupl_close(lc_dupl *d) {
 	if (!d) {
 		return;
@@ -457,6 +499,8 @@ struct lc_gpucap {
 	int next;
 	// A copy read back now and then for the preview.
 	ID3D11Texture2D *preview;
+	// time is when the picture of the last grab was made, 0 when not known.
+	int64_t time;
 };
 
 #define LC_REL(p, fn) \
@@ -722,6 +766,7 @@ static int gpu_window_wgc(lc_gpucap *g, HWND hwnd, int *sx, int *sy) {
 int lc_gpucap_grab(lc_gpucap *g, int *w, int *h, int *changed, int *gone) {
 	*gone = 0;
 	*changed = 1;
+	g->time = 0;
 	// Where the shared picture is, and on which screen.
 	int mx = g->x, my = g->y, sx = 0, sy = 0, sw = 0, sh = 0;
 	HANDLE dpi = lc_dpi_aware();
@@ -847,6 +892,7 @@ picture:
 	if (fresh || g->seq != g->d->seq) {
 		ID3D11DeviceContext_CopyResource(g->d->ctx, (ID3D11Resource *)g->comp, (ID3D11Resource *)g->d->gframe);
 		g->seq = g->d->seq;
+		g->time = g->d->time;
 		g->drawn = 0;
 		if (g->cursor) {
 			gpu_draw_pointer(g);
@@ -985,6 +1031,14 @@ void lc_com_release(void *p) {
 
 // lc_gpucap_wgc reports whether Windows.Graphics.Capture takes the pictures.
 // It is 2 when it captures the window itself.
+int64_t lc_gpucap_time(lc_gpucap *g) {
+	return g->time;
+}
+
+int lc_gpucap_wait(lc_gpucap *g, int timeout) {
+	return g->d ? lc_dupl_wait(g->d, timeout) : -1;
+}
+
 int lc_gpucap_wgc(lc_gpucap *g) {
 	if (!g->d || !g->d->wgc) {
 		return 0;

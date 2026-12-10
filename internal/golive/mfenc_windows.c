@@ -170,12 +170,15 @@ static void set_rate(lc_hwenc *c, int bitrate) {
 		return;
 	}
 	// Constant bitrate, as Discord's streams: steady for the network. The
-	// peak and the buffer of a second leave the room Discord found keyframes
-	// need, rather than starving them to hold every picture to its share.
+	// buffer holds three pictures' share and the peak is 1.2 times the
+	// mean, as low-latency encoders are set: with a buffer of a second, a
+	// burst of motion or a keyframe went out as a second's worth of bits
+	// at once, which queued on the way and held the pictures after it back.
+	int fps = c->fps > 0 ? c->fps : 30;
 	set_u32(c->api, &lc_RateControlMode, 0 /* eAVEncCommonRateControlMode_CBR */);
 	set_u32(c->api, &lc_MeanBitRate, (ULONG)bitrate);
-	set_u32(c->api, &lc_MaxBitRate, (ULONG)(bitrate * 3 / 2));
-	set_u32(c->api, &lc_BufferSize, (ULONG)bitrate);
+	set_u32(c->api, &lc_MaxBitRate, (ULONG)(bitrate * 6 / 5));
+	set_u32(c->api, &lc_BufferSize, (ULONG)((long long)bitrate * 3 / fps));
 }
 
 static IMFMediaType *video_type(lc_hwenc *c, const GUID *subtype) {

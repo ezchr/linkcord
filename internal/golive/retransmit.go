@@ -3,6 +3,7 @@ package golive
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -50,6 +51,9 @@ func (m *media) receiveFeedback(pkt []byte) {
 			for _, seq := range nackSequences(p[12:]) {
 				m.retransmit(seq)
 			}
+		}
+		if typ == 205 && format == 15 && len(p) >= 20 {
+			m.transportFeedback(p[12:])
 		}
 		if typ == 200 && len(p) >= 28 {
 			m.reportBlocks(p[28:], int(format), video)
@@ -139,7 +143,69 @@ func (m *media) targetBitrate(full int) int {
 	if remb := m.remb.Load(); remb > 0 {
 		b = min(b, int(remb))
 	}
+	// The delay-based estimate, the least of the three as in WebRTC, which
+	// takes the least of the loss-based and the delay-based bitrates.
+	m.limitBps.Store(int64(full))
+	if d := m.delayBps.Load(); d > 0 {
+		b = min(b, int(d))
+	}
 	return max(b, 300_000)
+}
+
+// transportFeedback reads transport-wide feedback (205, format 15): the
+// packets it tells of are matched with when they were sent, and the delay
+// they took feeds the delay-based estimate. It runs on the read goroutine
+// only, which cc belongs to.
+func (m *media) transportFeedback(fci []byte) {
+	ref, results, ok := parseTWCC(fci)
+	if !ok {
+		return
+	}
+	// The reference time is 24 bits of 64 ms, which wraps: unwrapped
+	// against the last, in microseconds.
+	if !m.twRefSet {
+		m.twRefSet, m.twRef = true, int64(ref)
+	} else {
+		d := (ref - m.twRefLast) & 0xFFFFFF
+		if d >= 1<<23 {
+			d -= 1 << 24
+		}
+		m.twRef += int64(d)
+	}
+	m.twRefLast = ref
+	base := m.twRef * 64_000
+	pkts := make([]ccPacket, 0, len(results))
+	m.mu.Lock()
+	for _, r := range results {
+		if !r.received {
+			continue
+		}
+		e := &m.sentTW[int(r.seq)%len(m.sentTW)]
+		if !e.valid || e.seq != r.seq || e.acked {
+			continue
+		}
+		e.acked = true
+		pkts = append(pkts, ccPacket{send: e.at, arrival: base + r.arrival, size: e.size})
+	}
+	m.mu.Unlock()
+	if len(pkts) == 0 {
+		return
+	}
+	if m.cc == nil {
+		m.cc = newDelayControl()
+	}
+	limit := float64(m.limitBps.Load())
+	start := float64(m.paceBps.Load())
+	if start <= 0 {
+		start = limit
+	}
+	if start <= 0 {
+		start = minDelayBitrate
+	}
+	if limit <= 0 {
+		limit = math.MaxInt32
+	}
+	m.delayBps.Store(int64(m.cc.onFeedback(pkts, time.Since(monoEpoch), start, limit)))
 }
 
 func abs(x int) int {

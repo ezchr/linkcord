@@ -32,6 +32,18 @@ type media struct {
 	// of it); remb is the bitrate the server estimates gets through, 0 if
 	// it says nothing.
 	rate, remb atomic.Int64
+	// delayBps is the bitrate the transport feedback's delays say the link
+	// takes, 0 before any; limitBps the most the stream aims at, which the
+	// estimate stays under.
+	delayBps, limitBps atomic.Int64
+	// sentTW are the packets sent by transport-wide number, for the
+	// feedback about them; cc reads that feedback, on the read goroutine.
+	sentTW [8192]sentTransport
+	cc     *delayControl
+	// twRef unwraps the 24-bit reference time of the feedback.
+	twRef     int64
+	twRefLast int32
+	twRefSet  bool
 
 	mu sync.Mutex
 	// nonce is the counter in the first 4 bytes of the nonce of the
@@ -49,14 +61,14 @@ type media struct {
 	resent, resendMissed int
 	// paceBps is the bitrate the encoder aims at, which a frame's packets
 	// are spread to.
-	paceBps atomic.Int64
-	rtxSeq               uint16
-	history              [1024]sentPacket
-	packets              uint32
-	octets               uint32
-	lastTS               uint32
-	lastSent             time.Time
-	buf                  []byte
+	paceBps  atomic.Int64
+	rtxSeq   uint16
+	history  [1024]sentPacket
+	packets  uint32
+	octets   uint32
+	lastTS   uint32
+	lastSent time.Time
+	buf      []byte
 	// linkcordOnly leaves the header extension out, as for a stream that
 	// only Linkcord shows: its pictures are veiled (see veil).
 	linkcordOnly bool
@@ -398,6 +410,12 @@ func (m *media) extended(p []byte) []byte {
 	abs := uint32((now << 18) / uint64(time.Second))
 	seq := m.transportSeq
 	m.transportSeq++
+	// Its size on the wire: the header with its extension, the payload,
+	// the tag of the encryption and the nonce's counter.
+	m.sentTW[int(seq)%len(m.sentTW)] = sentTransport{
+		valid: true, seq: seq, at: time.Since(monoEpoch).Microseconds(),
+		size: 16 + extensionElement + len(p) + 16 + 4,
+	}
 	out := make([]byte, 0, extensionElement+len(p))
 	out = append(out, extAbsSendTime<<4|2, byte(abs>>16), byte(abs>>8), byte(abs))
 	out = append(out, extTransportSeq<<4|1, byte(seq>>8), byte(seq), 0)
