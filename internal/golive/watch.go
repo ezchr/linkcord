@@ -85,6 +85,8 @@ type Watch struct {
 	frames             atomic.Int64
 	// The counts of how the stream goes, which are logged.
 	packets, assembled, lost, daveFailed, skipped atomic.Int64
+	// paced is how long pictures are held to be shown on time, in ms.
+	paced atomic.Int64
 	rtxSeen, rtxIgnored                           atomic.Int64
 	// inspected counts the packets logged to see how they are built.
 	inspected atomic.Int64
@@ -372,10 +374,11 @@ func startWatching(ctx context.Context, p WatchParams, v joinVariant) (*Watch, e
 	if w.p.FFmpeg == "" && w.p.NeedFFmpeg == nil && !InProcessDecoding() {
 		return nil, errors.New("golive: FFmpeg is needed to watch streams")
 	}
-	// Half a second of pictures: a short stall of the decoder must not cost
-	// a keyframe, which makes the streamer's picture blurry for a while,
-	// but a longer one must not leave the stream far behind.
-	w.decodeQueue = make(chan pictureJob, 30)
+	// A second of pictures: those held to be shown on time (watch_pacer.go)
+	// wait here, and a short stall of the decoder must not cost a keyframe,
+	// which makes the streamer's picture blurry for a while; past half of
+	// it, the decoder catches up without waiting.
+	w.decodeQueue = make(chan pictureJob, 60)
 	if audio, err := newStreamAudio(w); err != nil {
 		w.log.Warn("stream audio unavailable", "err", err)
 	} else {
@@ -885,7 +888,9 @@ func (w *Watch) receive() {
 		w.requireKeyframe()
 		w.requestKeyframe()
 	}
-	consume := func(p receivedPacket) { asm.push(p, w.submitPicture, lostPicture) }
+	consume := func(p receivedPacket) {
+		asm.push(p, func(au []byte) { w.submitPicture(au, p.ts) }, lostPicture)
+	}
 	drain := func(now time.Time) {
 		for {
 			p, ok := order.pop(now)
@@ -1480,7 +1485,7 @@ func (w *Watch) askKeyframes() {
 			octets, pictures := w.videoBytes.Load(), w.assembled.Load()
 			w.log.Info("watching", "packets", w.packets.Load(), "pictures", pictures, "lost", w.lost.Load(),
 				"dave_failed", w.daveFailed.Load(), "skipped", w.skipped.Load(), "overflows", w.overflows.Load(),
-				"keyframe_requests", w.keyframes.Load(), "deepest_queue", w.deepest.Swap(0), "padded", w.padded.Load(), "shown", frames, "direct", w.direct.Load(),
+				"keyframe_requests", w.keyframes.Load(), "deepest_queue", w.deepest.Swap(0), "padded", w.padded.Load(), "shown", frames, "direct", w.direct.Load(), "paced_ms", w.paced.Load(),
 				"video_kbps", int(float64(octets-lastBytes)*8/seconds/1000),
 				"received_fps", fmt.Sprintf("%.1f", float64(pictures-lastPictures)/seconds),
 				"decoded_fps", fmt.Sprintf("%.1f", float64(frames-lastShown)/seconds))

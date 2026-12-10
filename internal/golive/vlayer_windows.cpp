@@ -173,9 +173,11 @@ int lc_vsurf_present(lc_vsurf *v, void *devp, void *ctxp, void *srcp, int w, int
 	if (SUCCEEDED(v->sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void **)&back))) {
 		ctx->CopyResource(back, src);
 		back->Release();
-		// Never waits: a picture that would is left out, the next one
-		// shows instead.
-		HRESULT hr = v->sc->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+		// On the next vertical blank, each picture shown whole for at least
+		// one refresh, as Chromium shows Discord's; never waits: with the
+		// screen's queue full, the picture is left out and the next one
+		// shows instead. The pictures come paced (watch_pacer.go).
+		HRESULT hr = v->sc->Present(1, DXGI_PRESENT_DO_NOT_WAIT);
 		if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
 			ret = made;
 		} else if (SUCCEEDED(hr)) {

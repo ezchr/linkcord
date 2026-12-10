@@ -54,6 +54,13 @@ func (w *Watch) SetAudioMuted(muted bool) { w.audioMuted.Store(muted) }
 // AudioMuted reports whether the stream's sound is muted.
 func (w *Watch) AudioMuted() bool { return w.audioMuted.Load() }
 
+// isPlaying reports whether the stream's sound plays, past its cushion.
+func (a *streamAudio) isPlaying() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.playing
+}
+
 func newStreamAudio(w *Watch) (*streamAudio, error) {
 	a := &streamAudio{w: w, input: make(chan audioPacket, 32), done: make(chan struct{})}
 	stop, err := voice.StartMediaAudio(a.fill)
