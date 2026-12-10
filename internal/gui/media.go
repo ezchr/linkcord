@@ -243,7 +243,8 @@ func (c *chatView) layoutSticker(gtx layout.Context, s discord.StickerItem) layo
 	}
 	cl := c.linkClick("sticker:" + s.ID.String())
 	if cl.Clicked(gtx) {
-		c.openViewer("", raw, 320, 320, raw, source, d)
+		// As on Discord, its card: what it is and where it is from.
+		c.openStickerCard(s, raw)
 	}
 	return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

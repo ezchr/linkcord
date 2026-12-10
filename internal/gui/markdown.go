@@ -209,6 +209,8 @@ func (c *chatView) inlineSpans(s string, m discord.Message, base richtext.SpanSt
 			sp.Color = colorT{}
 			sp.Set(metaEmoji, twemojiURL(part.text, px))
 			sp.Set(metaCopy, part.text)
+			sp.Interactive = true
+			sp.Set(metaExpr, "e|"+part.text)
 			spans = append(spans, sp)
 		}
 	}
@@ -298,6 +300,8 @@ func (c *chatView) inlineSpans(s string, m discord.Message, base richtext.SpanSt
 						sp.Set(metaEmoji, emojiURL(parts[3], parts[1] == "a", px))
 						// Copying the picture gives its name, as in Discord.
 						sp.Set(metaCopy, ":"+parts[2]+":")
+						sp.Interactive = true
+						sp.Set(metaExpr, "c|"+parts[3]+"|"+parts[2]+"|"+parts[1])
 					}
 					spans = append(spans, sp)
 				case mt[5] != "":
@@ -410,6 +414,9 @@ func (c *chatView) layoutRich(gtx layout.Context, state *richtextState, m discor
 		}
 		if url, _ := span.Get(metaURL).(string); url != "" {
 			openLink(url)
+		}
+		if spec, _ := span.Get(metaExpr).(string); spec != "" {
+			c.openEmojiCard(spec)
 		}
 		if id, _ := span.Get(metaUser).(string); id != "" {
 			if sf, err := discord.ParseSnowflake(id); err == nil {

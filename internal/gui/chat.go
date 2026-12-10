@@ -262,6 +262,8 @@ type chatView struct {
 	guildOrder []discord.GuildID
 	// tagCard is the card of a server tag clicked, tagClicks the tags.
 	tagCard *tagCard
+	// expr is the card of an emoji or a sticker clicked in a message.
+	expr *exprCard
 	// voiceLog is who joined and left the voice channel the user is in.
 	voiceLog voiceLog
 	// mediaDrags follow the pictures of the chat being dragged out.
@@ -1743,6 +1745,9 @@ func (c *chatView) layoutOverlays(gtx layout.Context) {
 	}
 	if !c.viewerOnly && c.tagCard != nil {
 		c.layoutTagCard(gtx)
+	}
+	if !c.viewerOnly && c.expr != nil {
+		c.layoutExprCard(gtx)
 	}
 	if l := &c.voiceLog; !c.viewerOnly && l.open && l.panelW > 0 {
 		pgtx := gtx
