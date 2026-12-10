@@ -24,8 +24,8 @@ import (
 const actMore actionKind = 100
 
 var (
-	iconMarkUnread = mustIcon(icons.ContentMarkUnread)
-	iconLink       = mustIcon(icons.ContentLink)
+	iconMarkUnread = dcIconMarkUnread
+	iconLink       = dcIconLink
 	iconSelect     = mustIcon(icons.ToggleCheckBox)
 )
 

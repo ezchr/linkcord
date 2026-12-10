@@ -10,10 +10,9 @@ import (
 	"gioui.org/widget"
 	"github.com/ezchr/linkcord/internal/update"
 	"github.com/ezchr/linkcord/internal/version"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconUpdate = mustIcon(icons.ActionSystemUpdateAlt)
+var iconUpdate = dcIconDownload
 
 // updateNotice is a newer Linkcord found while running, which a restart
 // installs, as at start; the header then shows a button for it.

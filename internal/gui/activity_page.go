@@ -17,14 +17,13 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // The Activity Status page, as Discord's Registered Games: the game played
 // now, and the games played before and the programs the user added, each
 // shown on the status or not, with when it was last played.
 
-var iconVerified = mustIcon(icons.ActionCheckCircle)
+var iconVerified = dcIconCircleCheck
 
 // customGame is a program the user added as a game: its file name, which
 // finds it running, and the name shown.
@@ -399,7 +398,7 @@ func (c *chatView) layoutGameRow(gtx layout.Context, gr gameRow) layout.Dimensio
 		} else {
 			for _, b := range []struct {
 				cl *widget.Clickable
-				ic *widget.Icon
+				ic *svgIcon
 				hv colorT
 			}{{clickOf(a.edits, gr.custom), iconEdit, colorHeader}, {clickOf(a.removes, gr.custom), iconDelete, colorRed}} {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {

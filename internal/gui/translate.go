@@ -12,13 +12,12 @@ import (
 	"gioui.org/layout"
 	"gioui.org/unit"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // Messages are translated to the language of the interface, as Vencord's
 // Translate does, by Google's translator.
 
-var iconTranslate = mustIcon(icons.ActionTranslate)
+var iconTranslate = dcIconLanguage
 
 // translation is a message in the user's language, or why it is not.
 type translation struct {

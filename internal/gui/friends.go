@@ -20,13 +20,12 @@ import (
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconCheck   = mustIcon(icons.NavigationCheck)
-	iconMessage = mustIcon(icons.CommunicationChat)
-	iconMail    = mustIcon(icons.CommunicationEmail)
+	iconCheck   = dcIconCheck
+	iconMessage = dcIconChat
+	iconMail    = dcIconEnvelope
 )
 
 // homePage is what the middle of the direct messages shows while no
@@ -690,7 +689,7 @@ func (c *chatView) layoutFriendRow(gtx layout.Context, rel discord.Relationship)
 	}
 	type action struct {
 		act       friendAction
-		ic        *widget.Icon
+		ic        *svgIcon
 		hover     colorT
 		tooltipOK bool
 	}
@@ -753,7 +752,7 @@ func (c *chatView) layoutFriendRow(gtx layout.Context, rel discord.Relationship)
 
 // roundButton is a round dark button showing ic, as Discord has on the rows
 // of friends.
-func roundButton(gtx layout.Context, click *widget.Clickable, ic *widget.Icon, c, hover colorT) layout.Dimensions {
+func roundButton(gtx layout.Context, click *widget.Clickable, ic *svgIcon, c, hover colorT) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		size := gtx.Dp(36)

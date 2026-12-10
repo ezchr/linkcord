@@ -30,11 +30,11 @@ import (
 )
 
 var (
-	iconChevron = mustIcon(icons.NavigationChevronRight)
-	iconCopy    = mustIcon(icons.ContentContentCopy)
+	iconChevron = dcIconChevronRight
+	iconCopy    = dcIconCopy
 	iconQuit    = mustIcon(icons.ActionPowerSettingsNew)
-	iconClose   = mustIcon(icons.NavigationClose)
-	iconMembers = mustIcon(icons.SocialPeople)
+	iconClose   = dcIconClose
+	iconMembers = dcIconFriends
 )
 
 // profileData is what the profile endpoint returns that the card shows.
@@ -797,7 +797,7 @@ func (c *chatView) layoutCardContent(gtx layout.Context, p *profileView) layout.
 				// friends and more.
 				s := gtx.Dp(32)
 				x := width - s - gtx.Dp(12)
-				round := func(click *widget.Clickable, ic *widget.Icon, col colorT) {
+				round := func(click *widget.Clickable, ic *svgIcon, col colorT) {
 					t := op.Offset(image.Pt(x, gtx.Dp(12))).Push(gtx.Ops)
 					bgtx := gtx
 					bgtx.Constraints = layout.Exact(image.Pt(s, s))
@@ -1374,8 +1374,8 @@ func (c *chatView) layoutVoiceCard(p *profileView, id discord.UserID) layout.Wid
 }
 
 var (
-	iconFriends = mustIcon(icons.SocialPeople)
-	iconPending = mustIcon(icons.ActionSchedule)
+	iconFriends = dcIconUserCheck
+	iconPending = dcIconUserClock
 )
 
 // bannerBig is a banner's URL at its biggest: its URL already says a size,
@@ -1387,7 +1387,7 @@ func bannerBig(url string) string {
 
 // iconBox is a square button with an icon, as the buttons beside Send
 // message.
-func iconBox(gtx layout.Context, click *widget.Clickable, ic *widget.Icon, col colorT) layout.Dimensions {
+func iconBox(gtx layout.Context, click *widget.Clickable, ic *svgIcon, col colorT) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		bg := colorSelected

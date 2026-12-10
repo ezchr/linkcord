@@ -25,16 +25,15 @@ import (
 	"github.com/ezchr/linkcord/internal/golive"
 	"github.com/ezchr/linkcord/internal/hotkey"
 	"github.com/ezchr/linkcord/internal/voice"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconMic      = mustIcon(icons.AVMic)
-	iconMicOff   = mustIcon(icons.AVMicOff)
-	iconHeadset  = mustIcon(icons.HardwareHeadset)
-	iconDeafened = mustIcon(icons.AVVolumeOff)
-	iconHangUp   = mustIcon(icons.CommunicationCallEnd)
-	iconSignal   = mustIcon(icons.DeviceSignalCellular4Bar)
+	iconMic      = dcIconMicrophone
+	iconMicOff   = dcIconStateMuted
+	iconHeadset  = dcIconHeadphones
+	iconDeafened = dcIconStateDeafened
+	iconHangUp   = dcIconPhoneHangUp
+	iconSignal   = dcIconConnection
 )
 
 // voiceSensitivity is how loud, in dB, the microphone must be for what it
@@ -941,12 +940,12 @@ func (u *ui) layoutVoicePanel(gtx layout.Context) layout.Dimensions {
 
 // panelButton is a button of the voice panel: ic on a gray patch as wide as
 // it is given.
-func panelButton(gtx layout.Context, click *widget.Clickable, ic *widget.Icon) layout.Dimensions {
+func panelButton(gtx layout.Context, click *widget.Clickable, ic *svgIcon) layout.Dimensions {
 	return panelButtonColored(gtx, click, ic, colorText, colorInput)
 }
 
 // panelButtonColored is panelButton in fg on bg.
-func panelButtonColored(gtx layout.Context, click *widget.Clickable, ic *widget.Icon, fg, bg colorT) layout.Dimensions {
+func panelButtonColored(gtx layout.Context, click *widget.Clickable, ic *svgIcon, fg, bg colorT) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(32))
@@ -990,7 +989,7 @@ func (u *ui) layoutVoiceButtons(gtx layout.Context) layout.Dimensions {
 // Discord's: the button 32 square and the arrow 16 wide, a pixel apart,
 // rounded together by 8, both faintly lit while either is under the
 // pointer and red while what it turns off is off.
-func audioButton(gtx layout.Context, btn, arrow *widget.Clickable, ic *widget.Icon, off bool) layout.Dimensions {
+func audioButton(gtx layout.Context, btn, arrow *widget.Clickable, ic *svgIcon, off bool) layout.Dimensions {
 	over := btn.Hovered() || arrow.Hovered()
 	h, r := gtx.Dp(32), gtx.Dp(8)
 	part := func(gtx layout.Context, cl *widget.Clickable, w int, rr clip.RRect, content func(gtx layout.Context, col colorT) layout.Dimensions) layout.Dimensions {
@@ -1038,4 +1037,4 @@ func audioButton(gtx layout.Context, btn, arrow *widget.Clickable, ic *widget.Ic
 }
 
 // iconBug is the debug button that reproduces the broken voice channel.
-var iconBug = mustIcon(icons.ActionBugReport)
+var iconBug = dcIconBug

@@ -23,7 +23,6 @@ import (
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ezchr/linkcord/internal/golive"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // streamWatch is the stream of someone else being watched. Several can be
@@ -137,7 +136,7 @@ func (c *chatView) watchesChanged() {
 }
 
 // iconStopWatching is the button that stops watching a stream.
-var iconStopWatching = mustIcon(icons.ActionVisibilityOff)
+var iconStopWatching = dcIconScreenX
 
 // watching reports whether the stream of id is watched or starting.
 func (c *chatView) watching(id discord.UserID) bool {

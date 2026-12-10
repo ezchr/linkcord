@@ -17,7 +17,6 @@ import (
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/gateway"
 	"github.com/ayn2op/arikawa/v3/utils/ws"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 // The status of voice channels, such as what is played in them, which
@@ -26,7 +25,7 @@ import (
 //
 // https://docs.discord.food/topics/gateway-events#request-channel-info
 
-var iconLock = mustIcon(icons.ActionLock)
+var iconLock = dcIconLock
 
 // requestChannelInfoCommand asks for the status of the voice channels of a
 // server, which a channelInfoEvent answers.

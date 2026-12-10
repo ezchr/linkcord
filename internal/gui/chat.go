@@ -33,32 +33,34 @@ import (
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
 	"github.com/ayn2op/ningen/v3"
 	"github.com/ayn2op/ningen/v3/states/read"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
+// Linkcord's icons are Discord's own, drawn where Discord draws them (see
+// dcicons.go); iconHome is the chat of a voice channel, Discord's home
+// button being Clyde.
 var (
-	iconVoice  = mustIcon(icons.AVVolumeUp)
-	iconLogout = mustIcon(icons.ActionExitToApp)
-	iconHome   = mustIcon(icons.CommunicationChatBubble)
-	iconAttach = mustIcon(icons.EditorAttachFile)
-	iconReply  = mustIcon(icons.ContentReply)
-	iconExpand = mustIcon(icons.NavigationExpandMore)
-	iconFold   = mustIcon(icons.NavigationChevronRight)
+	iconVoice  = dcIconVoice
+	iconLogout = dcIconLeave
+	iconHome   = dcIconChat
+	iconAttach = dcIconAttachment
+	iconReply  = dcIconReply
+	iconExpand = dcIconChevronDown
+	iconFold   = dcIconChevronRight
 )
 
-func mustIcon(data []byte) *widget.Icon {
+// mustIcon is a Material icon, kept only for the few things of Linkcord's
+// own that Discord has no icon for.
+func mustIcon(data []byte) *svgIcon {
 	ic, err := widget.NewIcon(data)
 	if err != nil {
 		panic(err)
 	}
-	return ic
+	return &svgIcon{mat: ic}
 }
 
 // icon lays out ic as a square of size in color c.
-func icon(gtx layout.Context, ic *widget.Icon, size unit.Dp, c colorT) layout.Dimensions {
-	px := gtx.Dp(size)
-	gtx.Constraints = layout.Exact(image.Pt(px, px))
-	return ic.Layout(gtx, c)
+func icon(gtx layout.Context, ic *svgIcon, size unit.Dp, c colorT) layout.Dimensions {
+	return ic.Layout(gtx, size, c)
 }
 
 type rowKind int
@@ -1836,12 +1838,15 @@ func (c *chatView) layoutGuilds(gtx layout.Context) layout.Dimensions {
 			var dims layout.Dimensions
 			if i == 0 {
 				unread := c.dmsUnread()
+				// Discord's logo, Clyde, as on Discord's home button: in
+				// the text's color, white on the brand's when selected or
+				// hovered.
 				dims = c.guildButton(gtx, &c.homeClick, !c.selGuild.IsValid(), unread, c.incomingRequests(), nil, func(gtx layout.Context, active bool) layout.Dimensions {
-					bg := colorSidebar
+					bg, fg := colorSidebar, colorText
 					if active {
-						bg = colorAccent
+						bg, fg = colorAccent, rgb(0xffffff)
 					}
-					return circleIcon(gtx, bg, iconHome, active)
+					return circleIcon(gtx, bg, fg, dcIconClyde)
 				})
 			} else {
 				dims = c.layoutUnreadDM(gtx, dms[i-1])
@@ -2192,7 +2197,7 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 				if r.kind != rowVoice && r.kind != rowText || !hovered || !r.ch.GuildID.IsValid() {
 					return layout.Dimensions{}
 				}
-				small := func(cl *widget.Clickable, ic *widget.Icon) layout.FlexChild {
+				small := func(cl *widget.Clickable, ic *svgIcon) layout.FlexChild {
 					return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							pointer.CursorPointer.Add(gtx.Ops)
@@ -2462,7 +2467,7 @@ func (c *chatView) layoutUserPanel(gtx layout.Context) layout.Dimensions {
 }
 
 // iconButton is a square button showing ic, colored hover when hovered.
-func iconButton(gtx layout.Context, click *widget.Clickable, ic *widget.Icon, c, hover colorT) layout.Dimensions {
+func iconButton(gtx layout.Context, click *widget.Clickable, ic *svgIcon, c, hover colorT) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		size := gtx.Dp(32)
@@ -2495,15 +2500,15 @@ func svgButton(gtx layout.Context, click *widget.Clickable, ic *svgIcon, c, hove
 	})
 }
 
-// circleIcon is ic centered in a 48dp circle of color bg, squarer when active.
-func circleIcon(gtx layout.Context, bg colorT, ic *widget.Icon, active bool) layout.Dimensions {
+// circleIcon is ic in fg centered in a 48dp rounded square of color bg.
+func circleIcon(gtx layout.Context, bg, fg colorT, ic *svgIcon) layout.Dimensions {
 	size := gtx.Dp(48)
 	radius := gtx.Dp(16)
 	r := image.Rectangle{Max: image.Pt(size, size)}
 	paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, radius).Op(gtx.Ops))
 	gtx.Constraints = layout.Exact(r.Max)
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return icon(gtx, ic, 24, colorHeader)
+		return icon(gtx, ic, 24, fg)
 	})
 	return layout.Dimensions{Size: r.Max}
 }

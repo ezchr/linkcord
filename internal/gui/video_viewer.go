@@ -19,18 +19,17 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconPause      = mustIcon(icons.AVPause)
-	iconReplay     = mustIcon(icons.AVReplay)
-	iconFullscreen = mustIcon(icons.NavigationFullscreen)
-	iconExitFull   = mustIcon(icons.NavigationFullscreenExit)
+	iconPause      = dcIconPause
+	iconReplay     = dcIconRetry
+	iconFullscreen = dcIconFullscreenEnter
+	iconExitFull   = dcIconFullscreenExit
 	// iconPopOut pops the call out into its own window, iconPopIn brings
 	// it back.
-	iconPopOut = mustIcon(icons.ActionOpenInNew)
-	iconPopIn  = mustIcon(icons.ActionInput)
+	iconPopOut = dcIconWindowLaunch
+	iconPopIn  = dcIconWindowReturn
 )
 
 // videoViewer plays one video, in its tile in the chat or in the fullscreen
@@ -442,7 +441,7 @@ func (c *chatView) layoutControls(gtx layout.Context, v *videoViewer, where int)
 	}
 	volIcon := iconVoice
 	if v.muted.Load() || c.volume() == 0 {
-		volIcon = iconDeafened
+		volIcon = iconSoundOff
 	}
 	fullIcon := iconFullscreen
 	if where == inLayer {
@@ -452,7 +451,7 @@ func (c *chatView) layoutControls(gtx layout.Context, v *videoViewer, where int)
 	if dur > 0 {
 		clock += " / " + formatClock(dur)
 	}
-	btn := func(cl *widget.Clickable, ic *widget.Icon) layout.Widget {
+	btn := func(cl *widget.Clickable, ic *svgIcon) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
 			return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)

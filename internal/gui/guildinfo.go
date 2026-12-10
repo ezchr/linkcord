@@ -15,14 +15,13 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconEvents = mustIcon(icons.ActionEvent)
+	iconEvents = dcIconCalendar
 	// iconChannelsRoles is Channels & Roles'.
-	iconChannelsRoles = mustIcon(icons.ActionList)
-	iconBoost  = mustIcon(icons.ActionLoyalty)
+	iconChannelsRoles = dcIconChannelsRoles
+	iconBoost  = dcIconBoost
 )
 
 // The rows of the boost goal, the events and the boosts at the top of a

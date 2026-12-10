@@ -13,10 +13,9 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconPlay = mustIcon(icons.AVPlayArrow)
+var iconPlay = dcIconPlay
 
 // Arikawa predates GIF stickers, which Discord assigns format 4.
 const stickerFormatGIF discord.StickerFormatType = 4

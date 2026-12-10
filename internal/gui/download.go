@@ -14,13 +14,11 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconDownload = mustIcon(icons.FileFileDownload)
-	iconDone     = mustIcon(icons.ActionCheckCircle)
+	iconDownload = dcIconDownload
+	iconDone     = dcIconCircleCheck
 )
 
 // download is a file being saved to the Downloads folder.

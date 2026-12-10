@@ -23,10 +23,9 @@ import (
 	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
 	"github.com/ayn2op/arikawa/v3/gateway"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconInbox = mustIcon(icons.ContentInbox)
+var iconInbox = dcIconInbox
 
 // inboxKind is why a message is in the inbox.
 type inboxKind uint8

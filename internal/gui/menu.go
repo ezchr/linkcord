@@ -11,11 +11,10 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconBack = mustIcon(icons.NavigationChevronLeft)
+	iconBack = dcIconArrowLeft
 )
 
 // menuCheck is the box at the right of a menu item that can be ticked.

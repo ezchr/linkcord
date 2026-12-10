@@ -23,10 +23,9 @@ import (
 	"github.com/ayn2op/arikawa/v3/utils/httputil"
 	"github.com/ayn2op/arikawa/v3/utils/ws"
 	"github.com/ezchr/linkcord/internal/dcsound"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconCall = mustIcon(icons.CommunicationCall)
+var iconCall = dcIconPhoneCall
 
 // cosTurn is the cosine of t turns.
 func cosTurn(t float64) float64 { return math.Cos(2 * math.Pi * t) }
@@ -192,7 +191,7 @@ func (c *chatView) layoutIncomingCall(gtx layout.Context) {
 				layout.Rigid(centered(label(th, 13, colorMuted, "Incoming Call…"))),
 				layout.Rigid(layout.Spacer{Height: unit.Dp(18)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					btn := func(cl *widget.Clickable, bg colorT, ic *widget.Icon) layout.Widget {
+					btn := func(cl *widget.Clickable, bg colorT, ic *svgIcon) layout.Widget {
 						return func(gtx layout.Context) layout.Dimensions {
 							return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								pointer.CursorPointer.Add(gtx.Ops)
@@ -354,7 +353,7 @@ func (c *chatView) layoutCallBanner(gtx layout.Context) layout.Dimensions {
 				if in {
 					return layout.Dimensions{}
 				}
-				btn := func(cl *widget.Clickable, ic *widget.Icon) layout.Widget {
+				btn := func(cl *widget.Clickable, ic *svgIcon) layout.Widget {
 					return func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

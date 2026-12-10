@@ -9,10 +9,9 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"github.com/ayn2op/arikawa/v3/discord"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-var iconForward = mustIcon(icons.ContentForward)
+var iconForward = dcIconForward
 
 // forwardedSnapshot is the message a forward carries, if m is one.
 func forwardedSnapshot(m discord.Message) *discord.MessageSnapshotMessage {

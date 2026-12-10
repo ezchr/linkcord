@@ -18,13 +18,12 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 var (
-	iconOpen    = mustIcon(icons.ActionOpenInNew)
-	iconZoomIn  = mustIcon(icons.ActionZoomIn)
-	iconZoomOut = mustIcon(icons.ActionZoomOut)
+	iconOpen    = dcIconLinkExternal
+	iconZoomIn  = dcIconZoomIn
+	iconZoomOut = dcIconZoomOut
 )
 
 const (
