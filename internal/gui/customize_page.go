@@ -32,6 +32,8 @@ type customizeView struct {
 	// The buttons of the app's icon, and why a picture could not be it.
 	pickIcon, resetIcon widget.Clickable
 	iconErr             string
+	// grad is the gradient chosen in place of a picture, and its editor.
+	grad gradientEditor
 }
 
 // barChoice is a bar the user can move, and where it can go.
@@ -55,7 +57,11 @@ var placeNames = map[string]string{placeLeft: "Left", placeRight: "Right", place
 // first when there is one.
 func (c *chatView) presetList() []themePreset {
 	if p := c.u.appearance.Picture; p != nil && len(p.Colors) > 0 {
-		return append([]themePreset{{pictureKey, "From the Picture", nil}}, themePresets...)
+		name := "From the Picture"
+		if p.gradient() {
+			name = "From the Gradient"
+		}
+		return append([]themePreset{{pictureKey, name, nil}}, themePresets...)
 	}
 	return themePresets
 }
@@ -153,6 +159,7 @@ func (c *chatView) updateCustomize(gtx layout.Context) {
 	if cv.removePicture.Clicked(gtx) {
 		c.removePicture()
 	}
+	c.updateGradient(gtx)
 	if cv.pickIcon.Clicked(gtx) {
 		c.pickIcon()
 	}
@@ -209,13 +216,13 @@ func (c *chatView) customizeRows() []layout.Widget {
 	cv := &c.settings.look.custom
 	rows := []layout.Widget{
 		settingsHeading(th, "BACKGROUND"),
-		settingsText(th, "A picture behind the columns. Linkcord takes its colors and makes a theme of them, which you can change below."),
+		settingsText(th, "A picture or a gradient behind the columns. Linkcord takes its colors and makes a theme of them, which you can change below."),
 		func(gtx layout.Context) layout.Dimensions {
 			p := c.u.appearance.Picture
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					txt := "Choose a Picture"
-					if p != nil {
+					if p != nil && p.Path != "" {
 						txt = "Change Picture"
 					}
 					return button(gtx, th, &cv.pickPicture, colorAccent, txt)
@@ -229,7 +236,7 @@ func (c *chatView) customizeRows() []layout.Widget {
 					})
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					if p == nil {
+					if p == nil || p.Path == "" {
 						return layout.Dimensions{}
 					}
 					return layout.Inset{Left: unit.Dp(12)}.Layout(gtx, oneLine(label(th, 14, colorMuted, filepath.Base(p.Path))).Layout)
@@ -242,6 +249,9 @@ func (c *chatView) customizeRows() []layout.Widget {
 			}
 			return layout.Inset{Top: unit.Dp(8)}.Layout(gtx, label(th, 14, colorRed, cv.pictureErr).Layout)
 		},
+	}
+	rows = append(rows, c.gradientRows()...)
+	rows = append(rows,
 		func(gtx layout.Context) layout.Dimensions {
 			p := c.u.appearance.Picture
 			if p == nil {
@@ -257,6 +267,10 @@ func (c *chatView) customizeRows() []layout.Widget {
 					return c.sliderRow(gtx, &cv.opacity, "Panel Opacity", float32(o)/100, fmt.Sprintf("%d%%", o))
 				},
 				func(gtx layout.Context) layout.Dimensions {
+					// A gradient is smooth already.
+					if p.gradient() {
+						return layout.Dimensions{}
+					}
 					v := float32(p.Blur) / maxBlur
 					txt := "Off"
 					if p.Blur > 0 {
@@ -264,7 +278,7 @@ func (c *chatView) customizeRows() []layout.Widget {
 					}
 					return c.sliderRow(gtx, &cv.blur, "Blur", v, txt)
 				},
-				settingsText(th, "Brightness is the picture's; Panel Opacity is how much the columns cover it."),
+				settingsText(th, "Brightness is the background's; Panel Opacity is how much the columns cover it."),
 			))
 		},
 		func(gtx layout.Context) layout.Dimensions { return settingsDivider(gtx, 16) },
@@ -320,7 +334,7 @@ func (c *chatView) customizeRows() []layout.Widget {
 			return layout.Inset{Top: unit.Dp(8)}.Layout(gtx, label(th, 14, colorRed, cv.iconErr).Layout)
 		},
 		func(gtx layout.Context) layout.Dimensions { return settingsDivider(gtx, 16) },
-	}
+	)
 	return rows
 }
 

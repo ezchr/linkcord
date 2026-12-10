@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"gioui.org/f32"
@@ -29,7 +30,12 @@ type pictureSettings struct {
 	// Opacity is how solid the columns are over the picture, in percent
 	// of the chat's; 0 is the default, defaultOpacity.
 	Opacity int               `json:"opacity,omitempty"`
-	Colors map[string]string `json:"colors,omitempty"`
+	Colors  map[string]string `json:"colors,omitempty"`
+	// Gradient, two or three colors as #rrggbb, makes the background a
+	// gradient of them instead of a picture (gradient.go). Points are
+	// where each color is, as fractions of the window across and down.
+	Gradient []string     `json:"gradient,omitempty"`
+	Points   [][2]float64 `json:"points,omitempty"`
 }
 
 const (
@@ -99,7 +105,8 @@ const resizeSettle = 300 * time.Millisecond
 func (u *ui) layoutBackground(gtx layout.Context) bool {
 	p := u.appearance.Picture
 	b := &u.bg
-	if p == nil || p.Path == "" {
+	src := p.source()
+	if src == "" {
 		if b.size != (image.Point{}) {
 			*b = backgroundPicture{}
 		}
@@ -110,12 +117,12 @@ func (u *ui) layoutBackground(gtx layout.Context) bool {
 		return false
 	}
 	low := u.images != nil && u.images.lowPower
-	want := backgroundKey{path: p.Path, blur: min(max(p.Blur, 0), maxBlur), low: low, win: size}
+	want := backgroundKey{path: src, blur: min(max(p.Blur, 0), maxBlur), low: low, win: size}
 	now := gtx.Now
 	if size != b.seen {
 		b.seen, b.seenAt = size, now
 	}
-	if want != b.built && p.Path != b.failed && !(b.busy && b.loading == want) {
+	if want != b.built && src != b.failed && !(b.busy && b.loading == want) {
 		same := want.path == b.built.path && want.blur == b.built.blur && want.low == b.built.low
 		settled := now.Sub(b.seenAt) >= resizeSettle
 		switch {
@@ -198,7 +205,7 @@ func (u *ui) buildBackground(key backgroundKey, derive bool) {
 		u.post(func() {
 			b.busy = false
 			p := u.appearance.Picture
-			if p == nil || p.Path != key.path {
+			if p.source() != key.path {
 				return
 			}
 			if err != nil {
@@ -230,6 +237,9 @@ const maxPictureFile = 64 << 20
 // animation, and makes it the size of win, cut to its shape; blurred or in
 // low power mode, smaller.
 func makeBackground(path string, win image.Point, blur int, low bool) (backgroundResult, error) {
+	if strings.HasPrefix(path, gradientPrefix) {
+		return makeGradientBackground(path, win, low)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return backgroundResult{}, err
