@@ -1625,13 +1625,12 @@ func (c *chatView) update(gtx layout.Context) {
 	}
 	c.updateChannelButtons(gtx)
 	for id, cl := range c.voiceClicks {
-		if cl.Clicked(gtx) {
-			for _, r := range c.rows {
-				if r.kind == rowVoiceMember && r.user == id {
-					c.openProfile(c.voiceUser(r), r.ch.GuildID)
-					break
-				}
+		for {
+			click, ok := cl.Update(gtx)
+			if !ok {
+				break
 			}
+			c.voiceRowClicked(id, click.NumClicks)
 		}
 	}
 	c.updateComponents(gtx)
@@ -2121,11 +2120,16 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 		return dims
 	case rowVoiceMember:
 		cl := clickOf(c.voiceClicks, r.user)
-		dims := layout.Inset{Left: unit.Dp(20)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		// In 28 more than a channel, for the picture to line up with the
+		// channels' names, as on Discord.
+		dims := layout.Inset{Left: unit.Dp(28)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			dims := cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
 				return c.layoutVoiceMember(gtx, r, cl.Hovered())
 			})
+			// Hovering someone who streams shows their stream, as Discord.
+			c.trackLiveRow(gtx, r, dims.Size, cl.Hovered())
+			return dims
 		})
 		c.voiceRowMenu(gtx, r, dims.Size)
 		return dims
@@ -2170,10 +2174,14 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 				case rowDM:
 					return c.dmAvatar(gtx, r, selected, hovered)
 				case rowVoice:
-					// Green in the channel the user is in, as in Discord.
+					// As in Discord: near white in the channel the user is
+					// in, green where people are or an event goes on.
 					col := colorChannel
-					if inVoice {
-						col = colorGreen
+					switch {
+					case inVoice:
+						col = colorHeader
+					case c.voiceChannelActive(r.ch):
+						col = colorPositive
 					}
 					// Discord's own icons, the private ones with their lock.
 					ic := dcIconVoice
@@ -2281,12 +2289,11 @@ func (c *chatView) layoutRow(gtx layout.Context, r channelRow, first bool) layou
 	return dims
 }
 
-// layoutVoiceMember is someone in a voice channel, under it: their picture,
-// their name, green while they speak, and whether they are muted.
+// layoutVoiceMember is someone in a voice channel, under it, as Discord's
+// row: 32 high, their picture, their name, white while hovered or
+// speaking, whether they are muted, and LIVE while they stream.
 func (c *chatView) layoutVoiceMember(gtx layout.Context, r channelRow, hovered bool) layout.Dimensions {
 	th := c.u.th
-	// Hovering someone who streams shows their stream, as Discord.
-	c.hoverLive(r, hovered)
 	ring := colorChannels
 	// No box, as on Discord; over a background picture, a see-through dark
 	// one, for the names to read.
@@ -2297,16 +2304,16 @@ func (c *chatView) layoutVoiceMember(gtx layout.Context, r channelRow, hovered b
 	if hovered {
 		bg, ring = withAlpha(colorHover, 0xd8), colorHover
 	}
-	return rounded(gtx, bg, 4, func(gtx layout.Context) layout.Dimensions {
+	return rounded(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(3), Bottom: unit.Dp(3)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			col := colorMuted
-			if hovered {
-				col = colorText
+		return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			col := colorChannel
+			if hovered || c.u.voiceSpeaking(r.user) {
+				col = colorHeader
 			}
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					dims := c.u.picture(gtx, r.avatar, 22, colorFor(uint64(r.user)), r.label, -1)
+					dims := c.u.picture(gtx, r.avatar, 24, colorFor(uint64(r.user)), r.label, -1)
 					c.voiceRing(gtx, r.user, dims.Size.X, ring)
 					return dims
 				}),
@@ -2318,21 +2325,21 @@ func (c *chatView) layoutVoiceMember(gtx layout.Context, r channelRow, hovered b
 						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 0)}
 					}
 					m := discord.Member{User: c.voiceUser(r)}
-					dims := c.layoutMemberName(gtx, &m, r.ch.GuildID, label(th, 14, col, r.label), roleLook{})
+					dims := c.layoutMemberName(gtx, &m, r.ch.GuildID, medium(label(th, 14, col, r.label)), roleLook{})
 					// The whole width, for what follows to stay at the right.
 					dims.Size.X = gtx.Constraints.Max.X
 					return dims
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return voiceListIcons(gtx, r.vs, colorChannel)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if !r.live {
 						return layout.Dimensions{}
 					}
-					return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return liveBadge(gtx, th)
+					return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return livePill(gtx, th)
 					})
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return voiceStateIcons(gtx, r.vs, 14)
 				}),
 			)
 		})

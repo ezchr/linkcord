@@ -3,7 +3,6 @@ package gui
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"image"
 	"log/slog"
 	"strconv"
@@ -133,20 +132,34 @@ func (c *chatView) setVoiceStart(id discord.ChannelID, raw json.RawMessage) {
 }
 
 // layoutVoiceTime is how long people have been in the voice channel id, in
-// green, ticking every second.
+// Discord's positive green, ticking every second.
 func (c *chatView) layoutVoiceTime(gtx layout.Context, id discord.ChannelID) layout.Dimensions {
 	start, ok := c.voiceStarts[id]
 	if !ok {
 		return layout.Dimensions{}
 	}
-	d := max(gtx.Now.Sub(start), 0)
-	h, m, sec := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
-	txt := fmt.Sprintf("%d:%02d", m, sec)
-	if h > 0 {
-		txt = fmt.Sprintf("%d:%02d:%02d", h, m, sec)
-	}
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Truncate(time.Second).Add(time.Second)})
-	return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, label(c.u.th, 12, colorGreen, txt).Layout)
+	return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, label(c.u.th, 12, colorPositive, clockText(gtx.Now.Sub(start))).Layout)
+}
+
+// voiceChannelActive reports whether people are in the voice channel ch, or
+// an event goes on in it, when Discord shows its icon green.
+func (c *chatView) voiceChannelActive(ch discord.Channel) bool {
+	if _, ok := c.voiceStarts[ch.ID]; ok {
+		return true
+	}
+	for _, e := range c.guild.events[ch.GuildID] {
+		if e.Status == discord.ActiveEvent && e.ChannelID == ch.ID {
+			return true
+		}
+	}
+	states, _ := c.st.Cabinet.VoiceStates(ch.GuildID)
+	for _, vs := range states {
+		if vs.ChannelID == ch.ID {
+			return true
+		}
+	}
+	return false
 }
 
 // privateChannel reports whether ch is hidden from everyone in its server

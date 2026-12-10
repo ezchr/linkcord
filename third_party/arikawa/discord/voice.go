@@ -1,5 +1,7 @@
 package discord
 
+import "github.com/ayn2op/arikawa/v3/utils/json"
+
 type VoiceState struct {
 	// GuildID isn't available from the Guild struct.
 	GuildID GuildID `json:"guild_id"`
@@ -19,6 +21,10 @@ type VoiceState struct {
 	Suppress   bool `json:"suppress"`
 
 	RequestToSpeakTimestamp *Timestamp `json:"request_to_speak_timestamp"`
+
+	// ConnectedAt is when the user came into the channel, as Discord sends
+	// it: seconds since 1970, if at all.
+	ConnectedAt json.Raw `json:"connected_at,omitempty"`
 }
 
 type VoiceRegion struct {

@@ -50,7 +50,7 @@ func checkReadable(t *testing.T, p map[string]colorT) {
 // the colors of status, which mean the same on any theme.
 func keepsDefault(key string) bool {
 	switch key {
-	case "green", "greenButton", "red", "yellow", "offline", "boost", "boostChip", "mentioned":
+	case "green", "positive", "greenButton", "red", "yellow", "offline", "boost", "boostChip", "mentioned":
 		return true
 	}
 	return false
