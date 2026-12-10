@@ -570,7 +570,11 @@ func (c *chatView) layoutMessageBody(gtx layout.Context, m discord.Message, grou
 						td := oneLine(label(th, 12, colorMuted, messageTime(m.Timestamp.Time()))).Layout(tgtx)
 						timeCall := tm.Stop()
 						rm := op.Record(gtx.Ops)
-						row := layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+						// Only as wide as what it holds, to see whether the
+						// time fits after it.
+						rgtx := gtx
+						rgtx.Constraints.Min.X = 0
+						row := layout.Flex{Alignment: layout.Baseline}.Layout(rgtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								cl := c.msgClick(m.ID, 1)
 								line = cl.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
