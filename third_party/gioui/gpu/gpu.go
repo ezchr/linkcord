@@ -174,6 +174,18 @@ type opKey struct {
 	content uint64
 }
 
+// rectContent is opKey.content for a rectangle clip drawn as a path under
+// the transform t, which holds the fraction of a pixel it is offset by.
+func rectContent(r f32.Rectangle, t f32.Affine2D) uint64 {
+	sx, hx, ox, hy, sy, oy := t.Elems()
+	var b [41]byte
+	b[0] = 'R' // apart from the hashes of paths' data
+	for i, v := range [...]float32{r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, sx, hx, ox, hy, sy, oy} {
+		binary.LittleEndian.PutUint32(b[1+4*i:], math.Float32bits(v))
+	}
+	return maphash.Bytes(pathSeed, b[:])
+}
+
 // pathSeed hashes the data of paths, for opKey.content.
 var pathSeed = maphash.MakeSeed()
 
@@ -1176,8 +1188,15 @@ loop:
 					d.pathCache.put(quads.key, opCacheValue{bounds: bounds})
 				}
 			} else {
+				// A rectangle under a transform other than whole pixels, as
+				// at a fraction of a pixel or in a scaled icon, is drawn as a
+				// path. It is keyed by the rectangle and the transform, not
+				// where it was recorded, which differs each frame: the same
+				// rectangle is then uploaded to the graphics card once, not
+				// each frame.
+				rect := bounds
 				quads.aux, bounds, _ = d.boundsForTransformedRect(bounds, trans)
-				quads.key = opKey{Key: encOp.Key}
+				quads.key = opKey{content: rectContent(rect, trans)}
 				quads.key = quads.key.SetTransform(trans)
 			}
 			d.addClipPath(&state, quads.aux, quads.key, bounds, off)
@@ -1211,6 +1230,13 @@ loop:
 				sz := state.image.size()
 				dst = f32.Rectangle{Max: layout.FPt(sz)}
 			}
+			// A color fills all of the clip whatever fraction of a pixel it
+			// is moved by: drawn as a plain rectangle, not as a path.
+			if state.matType == materialColor {
+				if sx, hx, _, hy, sy, _ := t.Elems(); sx == 1 && hx == 0 && hy == 0 && sy == 1 {
+					t = f32.AffineId()
+				}
+			}
 			clipData, bnd, partialTrans := d.boundsForTransformedRect(dst, t)
 			cl := viewport.Intersect(bnd.Add(off))
 			if state.cpath != nil {
@@ -1223,7 +1249,9 @@ loop:
 			if clipData != nil {
 				// The paint operation is sheared or rotated, add a clip path representing
 				// this transformed rectangle.
-				k := opKey{Key: encOp.Key}
+				// Keyed by what is painted and how, not where it was
+				// recorded, so that it is uploaded once, not each frame.
+				k := opKey{content: rectContent(dst, t)}
 				k = k.SetTransform(t)
 				d.addClipPath(&state, clipData, k, bnd, off)
 			}

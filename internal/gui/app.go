@@ -141,6 +141,9 @@ type ui struct {
 	win        *app.Window
 	th         *material.Theme
 	frameCount uint64
+	// demoing is set by startDemo, before the chat is made: the demo keeps
+	// nothing of the user's on disk.
+	demoing bool
 
 	// pending holds work posted from other goroutines, run on the window's
 	// goroutine before the next frame.

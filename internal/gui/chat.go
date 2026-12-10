@@ -525,7 +525,9 @@ func newChatView(u *ui, st *ningen.State) *chatView {
 		showMembers:    true,
 		act:            newActionState(),
 	}
-	if os.Getenv(demoEnvVar) != "" {
+	// The demo, and the tests that draw it, keep nothing on disk: the log of
+	// the user's own deleted messages is not theirs to read or write.
+	if os.Getenv(demoEnvVar) != "" || u.demoing {
 		c.deleted = newDeletedLog("")
 	} else {
 		c.deleted = newDeletedLog(deletedLogPath())

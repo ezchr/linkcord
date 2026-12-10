@@ -15,6 +15,7 @@ const demoEnvVar = "LINKCORD_DEMO"
 
 // startDemo fills a state that never connects with made-up data and shows it.
 func (u *ui) startDemo() {
+	u.demoing = true
 	st := newState("demo")
 	cab := st.Cabinet
 	id := func(n int) discord.Snowflake {

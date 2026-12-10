@@ -9,8 +9,10 @@ import (
 	"math"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 
+	"gioui.org/app"
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -40,6 +42,40 @@ type streamWatch struct {
 	// hover is the pointer over the stream, which shows its size and
 	// pictures a second.
 	hover gesture.Hover
+	// viewPx is how many pixels the stream was last drawn in, and redrawn
+	// when a picture of it last redrew the window, in Unix nanoseconds.
+	viewPx, redrawn atomic.Int64
+}
+
+// A stream shown in at most smallStream pixels redraws the window for at
+// most one picture each smallStreamEvery: a small tile looks the same at 30
+// pictures a second as at 60, and each redraw lays out and draws all of the
+// window. The time is a little under a 30th of a second, for pictures that
+// come at 60 a second, a little early or late, to show every other one.
+const (
+	smallStream      = 480 * 270
+	smallStreamEvery = 28 * time.Millisecond
+)
+
+// picture redraws the window for a new picture of the stream, unless it is
+// small and one redrew it just before. A picture not drawn is drawn with the
+// next, or within a second by the card's own redraw.
+func (s *streamWatch) picture(win *app.Window) {
+	if s.redraws(time.Now().UnixNano()) {
+		win.Invalidate()
+	}
+}
+
+// redraws reports whether a picture that came at now, in Unix nanoseconds,
+// redraws the window.
+func (s *streamWatch) redraws(now int64) bool {
+	if px := s.viewPx.Load(); px > 0 && px <= smallStream {
+		if now-s.redrawn.Load() < int64(smallStreamEvery) {
+			return false
+		}
+		s.redrawn.Store(now)
+	}
+	return true
 }
 
 // watchSet is the streams watched, by streamer.
@@ -172,7 +208,7 @@ func (c *chatView) startWatching(vs discord.VoiceState) {
 			defer cancel()
 			return needMedia(ctx, "ffmpeg")
 		},
-		OnFrame: u.win.Invalidate,
+		OnFrame: func() { s.picture(u.win) },
 		OnEnd: func(err error) {
 			u.post(func() {
 				if c.watched(vs.UserID) == s && s.w != nil && s.w == w {
@@ -295,6 +331,7 @@ func (c *chatView) layoutWatchedCard(gtx layout.Context, vs discord.VoiceState, 
 	s := c.watched(vs.UserID)
 	if s != nil && s.w != nil {
 		s.w.SetView(size.X, size.Y)
+		s.viewPx.Store(int64(size.X) * int64(size.Y))
 	}
 	if frame := c.watchedFrame(vs.UserID); frame != nil {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
