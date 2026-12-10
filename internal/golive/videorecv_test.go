@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math/rand"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -132,7 +133,8 @@ func TestVideoReceiverLoopback(t *testing.T) {
 	}
 	nack := false
 	for _, p := range rtcp {
-		if p[1] == 205 && binary.BigEndian.Uint32(p[8:]) == video && binary.BigEndian.Uint16(p[12:]) == seq0+2 {
+		// Asked for in any NACK to the video, alone or in another's mask.
+		if p[1] == 205 && binary.BigEndian.Uint32(p[8:]) == video && slices.Contains(nackSequences(p[12:]), seq0+2) {
 			nack = true
 		}
 	}
