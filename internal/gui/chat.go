@@ -443,6 +443,10 @@ type chatView struct {
 	umenu userMenu
 	// pointerAt is where the pointer is in the window, where menus open.
 	pointerAt image.Point
+	// feed is Discord's recent activity, the member list's Activity
+	// section, and feedClicks the clicks of its header and cards.
+	feed       memberFeed
+	feedClicks map[string]*widget.Clickable
 	// rightTags watch right clicks on what has a menu, by name.
 	rightTags map[string]*int
 	// voiceClicks open the profiles of the people in voice channels.
@@ -2335,8 +2339,13 @@ func (c *chatView) layoutVoiceMember(gtx layout.Context, r channelRow, hovered b
 					dims.Size.X = gtx.Constraints.Max.X
 					return dims
 				}),
+				// As Discord's: mute and deafen, an Activity, LIVE, then
+				// apart the game's icon.
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return voiceListIcons(gtx, r.vs, colorChannel)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return c.layoutVoiceApps(gtx, r.ch.GuildID, r.user, col)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if !r.live {
@@ -2345,6 +2354,9 @@ func (c *chatView) layoutVoiceMember(gtx layout.Context, r channelRow, hovered b
 					return layout.Inset{Left: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return livePill(gtx, th)
 					})
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return c.layoutVoiceGame(gtx, r.ch.GuildID, r.user, col)
 				}),
 			)
 		})
