@@ -705,6 +705,8 @@ func (c *chatView) setPendingImage(p *profileView, banner bool, data []byte) {
 // saveProfileDraft sends what is pending, each part to where it goes, as
 // Discord's Save; the demo keeps it here only.
 func (c *chatView) saveProfileDraft(p *profileView) {
+	// The profile picker, if open, goes with the save.
+	c.closeMenu()
 	e := &p.editor
 	if utf8.RuneCountInString(e.bio.Text()) > 190 {
 		e.err = "Bio is 190 characters at most."

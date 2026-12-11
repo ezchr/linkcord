@@ -291,8 +291,8 @@ func (c *chatView) demoProfile(user discord.User) *profileData {
 	d.UserProfile.ThemeColors = []int{0xc4163d, 0x3b3b3b}
 	// Games in widgets, more than the Game Collection shows.
 	d.Widgets = []json.RawMessage{
-		json.RawMessage(`{"data":{"type":"favorite_games","games":[{"application_id":"356875570916753438"},{"application_id":"432980957394370572"},{"application_id":"363445589247131668"}]}}`),
-		json.RawMessage(`{"data":{"type":"played_games","games":[{"application_id":"401518684763586560"},{"application_id":"356869127241072640"},{"application_id":"359509387670192128"}]}}`),
+		json.RawMessage(`{"data":{"type":"favorite_games","games":[{"game_id":"356875570916753438"}]}}`),
+		json.RawMessage(`{"data":{"type":"played_games","games":[{"game_id":"432980957394370572"},{"game_id":"363445589247131668"},{"game_id":"401518684763586560"},{"game_id":"356869127241072640"},{"game_id":"359509387670192128"}]}}`),
 	}
 	d.Badges = []profileBadge{
 		{ID: "hypesquad_house_3", Description: "HypeSquad Balance", Icon: "3aa41de486fa12454c3761e8e223442e", Link: "https://discord.com/settings/hypesquad-online"},
