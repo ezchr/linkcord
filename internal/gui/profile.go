@@ -60,6 +60,8 @@ type profileData struct {
 		ProfileEffect *struct {
 			ID string `json:"id"`
 		} `json:"profile_effect"`
+		// Collectibles are what it wears, such as a frame.
+		Collectibles []profileCollectible `json:"collectibles"`
 	} `json:"user_profile"`
 	Badges      []profileBadge `json:"badges"`
 	GuildMember *struct {
@@ -73,6 +75,7 @@ type profileData struct {
 		ProfileEffect *struct {
 			ID string `json:"id"`
 		} `json:"profile_effect"`
+		Collectibles []profileCollectible `json:"collectibles"`
 	} `json:"guild_member_profile"`
 	// The servers and friends the user and the one shown have in common.
 	MutualGuilds []struct {
@@ -84,27 +87,24 @@ type profileData struct {
 	// widgets, of which those of games are shown.
 	ConnectedAccounts []connectedAccount `json:"connected_accounts"`
 	Widgets           []json.RawMessage  `json:"widgets"`
+	// Private is whether the profile is private to the user, which shows
+	// no voice channel.
+	Private bool `json:"private"`
 }
 
-// themeColors are the two colors of the profile, top and bottom, darkened as
-// Discord shows them behind the text, or false if it has none.
+// themeColors are the two colors of the profile, top and bottom, as
+// Discord shows them behind the text: under its overlay, black at 60%, or
+// white at 60% for a light profile; false if it has none.
 func (d *profileData) themeColors(guildID discord.GuildID) (top, bottom colorT, ok bool) {
-	if d == nil {
+	t, b, ok := d.themeFrame(guildID)
+	if !ok {
 		return
 	}
-	colors := d.UserProfile.ThemeColors
-	if gm := d.GuildMemberProfile; gm != nil && len(gm.ThemeColors) == 2 && guildID.IsValid() {
-		colors = gm.ThemeColors
+	over := rgb(0x000000)
+	if profileLight(t) {
+		over = rgb(0xffffff)
 	}
-	if len(colors) != 2 {
-		return
-	}
-	dark := func(v int) colorT {
-		c := rgb(uint32(v))
-		mix := func(x uint8) uint8 { return uint8(float32(x) * 0.4) }
-		return colorT{R: mix(c.R), G: mix(c.G), B: mix(c.B), A: 0xff}
-	}
-	return dark(colors[0]), dark(colors[1]), true
+	return mixSRGB(t, over, 0.6), mixSRGB(b, over, 0.6), true
 }
 
 // themeFrame is the profile's two colors as they are, which frame its
@@ -191,8 +191,9 @@ type profileView struct {
 	// saveBanner saves the banner to the downloads.
 	saveBanner widget.Clickable
 	// friend adds, accepts or removes them as a friend, unblock unblocks
-	// them, and more opens the menu of the user.
-	friend, unblock, more widget.Clickable
+	// them, more opens the menu of the user, and modView shows them to
+	// moderate.
+	friend, unblock, more, modView widget.Clickable
 	// The lists of servers and friends in common, shown when clicked.
 	mutualGuildsBtn, mutualFriendsBtn widget.Clickable
 	showGuilds, showFriends           bool
@@ -220,6 +221,9 @@ type profileView struct {
 	roleAdd    widget.Clickable
 	// emojiBtn is the emoji button of the box to message them.
 	emojiBtn widget.Clickable
+	// frameShown is whether the window is high enough for the card's
+	// profile frame.
+	frameShown bool
 	// editing shows the Edit Profile window, as Discord's, with editor
 	// its state.
 	editing bool
@@ -289,6 +293,17 @@ func (c *chatView) demoProfile(user discord.User) *profileData {
 		{Type: "xbox", ID: "2", Name: user.Username + "4664"},
 	}
 	d.UserProfile.ThemeColors = []int{0xc4163d, 0x3b3b3b}
+	switch user.Username {
+	case "carla", "demo_user":
+		// Light colors, which Discord shows in its light theme.
+		d.UserProfile.ThemeColors = []int{0xf9d7e5, 0xbfe3ff}
+		if user.ID == c.me.ID {
+			d.UserProfile.ThemeColors = []int{0xfff1b8, 0xffc4a3}
+		}
+	case "ana":
+		// A profile frame.
+		d.UserProfile.Collectibles = []profileCollectible{{SKU: discord.Snowflake(1000000000000000300), Type: collectibleFrame}}
+	}
 	// Games in widgets, more than the Game Collection shows.
 	d.Widgets = []json.RawMessage{
 		json.RawMessage(`{"data":{"type":"favorite_games","games":[{"game_id":"356875570916753438"}]}}`),
@@ -422,6 +437,10 @@ func (c *chatView) updateProfile(gtx layout.Context) {
 	if p.more.Clicked(gtx) {
 		c.openUserMenu(p.user.ID, p.guildID, 0)
 	}
+	if p.modView.Clicked(gtx) && c.canModView(p.guildID, p.user.ID) {
+		c.openModView(p.guildID, p.user.ID)
+		return
+	}
 	if p.watchStream.Clicked(gtx) {
 		if ch, ok := c.profileVoiceChannel(p, p.user.ID); ok {
 			if vs, err := c.st.Cabinet.VoiceState(ch.GuildID, p.user.ID); err == nil {
@@ -504,6 +523,9 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 	if p == nil {
 		return layout.Dimensions{}
 	}
+	// A profile with its own colors is drawn in them, its menus and the
+	// Edit Profile window too, as Discord's theme takes them all.
+	defer c.useProfileColors(p)()
 	size := gtx.Constraints.Max
 	// Clicking outside the card closes it.
 	p.backdrop.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -514,6 +536,7 @@ func (c *chatView) layoutProfile(gtx layout.Context) layout.Dimensions {
 	})
 
 	margin := gtx.Dp(12)
+	p.frameShown = frameShown(gtx, p, size.Y)
 	if p.editing {
 		c.layoutProfileEditor(gtx, p, size)
 		return layout.Dimensions{Size: size}
@@ -643,6 +666,13 @@ func (c *chatView) layoutCard(gtx layout.Context, p *profileView) layout.Dimensi
 	call := macro.Stop()
 	dims := layout.Dimensions{Size: inner.Size.Add(image.Pt(2*inset, 2*inset))}
 	r := image.Rectangle{Max: dims.Size}
+	// The small cards' profile frame, its layers behind the card first;
+	// the full profile's is round its window.
+	var frame *profileFrame
+	if !p.full() && p.frameShown {
+		frame = c.profileFrameOf(p)
+	}
+	c.layoutProfileFrame(gtx, frame, dims.Size, false)
 	if framed {
 		st := clip.UniformRRect(r, radius).Push(gtx.Ops)
 		paint.LinearGradientOp{Stop1: f32.Pt(0, 0), Color1: frameTop, Stop2: f32.Pt(0, float32(r.Max.Y)), Color2: frameBottom}.Add(gtx.Ops)
@@ -685,6 +715,7 @@ func (c *chatView) layoutCard(gtx layout.Context, p *profileView) layout.Dimensi
 			c.layoutProfileEffect(gtx, c.profileEffect(id), dims.Size, p.opened)
 		}
 	}
+	c.layoutProfileFrame(gtx, frame, dims.Size, true)
 	return dims
 }
 
@@ -1325,7 +1356,9 @@ func (c *chatView) layoutVoiceCard(p *profileView, id discord.UserID) layout.Wid
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		bg := colorMenu
-		if _, _, themed := p.data.themeColors(p.guildID); themed {
+		if themed, light := p.profileThemed(); light {
+			bg = c.cardLook(p).overlay
+		} else if themed {
 			bg = withAlpha(rgb(0x000000), 0x66)
 		}
 		pad := unit.Dp(12)
@@ -1623,7 +1656,9 @@ func (c *chatView) layoutActivity(gtx layout.Context, a discord.Activity, userID
 	// On a profile's colors the box lets them through.
 	bg := colorMenu
 	if p := c.profile; p != nil {
-		if _, _, ok := p.data.themeColors(p.guildID); ok {
+		if themed, light := p.profileThemed(); light {
+			bg = c.cardLook(p).overlay
+		} else if themed {
 			bg = withAlpha(rgb(0x000000), 0x66)
 		}
 	}
@@ -2065,7 +2100,17 @@ func (c *chatView) layoutFullProfile(gtx layout.Context, p *profileView, size im
 	}
 	defer op.Offset(image.Pt((size.X-w)/2, (size.Y-h)/2)).Push(gtx.Ops).Pop()
 	box := image.Rectangle{Max: image.Pt(w, h)}
-	paint.FillShape(gtx.Ops, colorPopup, clip.UniformRRect(box, gtx.Dp(12)).Op(gtx.Ops))
+	// The profile frame is round the whole window, as Discord's.
+	var frame *profileFrame
+	if p.frameShown {
+		frame = c.profileFrameOf(p)
+	}
+	c.layoutProfileFrame(gtx, frame, box.Max, false)
+	defer c.layoutProfileFrame(gtx, frame, box.Max, true)
+	// A themed profile's window is in its colors, as Discord's.
+	if !layoutThemedModal(gtx, p, box, gtx.Dp(12)) {
+		paint.FillShape(gtx.Ops, colorPopup, clip.UniformRRect(box, gtx.Dp(12)).Op(gtx.Ops))
+	}
 	solid(gtx, &p.tab, layout.Dimensions{Size: box.Max})
 	pad := gtx.Dp(12)
 	cardW := min(gtx.Dp(400), w/2)

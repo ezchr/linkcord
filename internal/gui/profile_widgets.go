@@ -39,7 +39,8 @@ func (c *chatView) gameName(id string) (name, icon string) {
 		return v.(string), ""
 	}
 	if n, err := strconv.ParseUint(id, 10, 64); err == nil {
-		return c.appInfo(discord.AppID(n))
+		name, icon, _ = c.appInfo(discord.AppID(n))
+		return name, icon
 	}
 	return "", ""
 }

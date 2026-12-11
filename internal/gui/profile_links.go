@@ -10,14 +10,12 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
-	"github.com/ayn2op/arikawa/v3/api"
 	"github.com/ayn2op/arikawa/v3/discord"
 )
 
@@ -150,43 +148,11 @@ func gameWidgets(raw []json.RawMessage) []profileGames {
 	return out
 }
 
-// appInfos keeps the names and icons of applications, asked for once each.
-var appInfos sync.Map // discord.AppID → *appInfo
-
-type appInfo struct {
-	once       sync.Once
-	name, icon string
-	done       atomic.Bool
-}
-
-// appInfo is the name and icon of the application id, empty until they
-// arrive.
-func (c *chatView) appInfo(id discord.AppID) (name, icon string) {
-	if c.demo || !id.IsValid() {
-		return "", ""
-	}
-	v, _ := appInfos.LoadOrStore(id, new(appInfo))
-	a := v.(*appInfo)
-	a.once.Do(func() {
-		go func() {
-			info, err := c.st.Client.RequestJSON[struct {
-				Name string `json:"name"`
-				Icon string `json:"icon"`
-			}]("GET", api.Endpoint+"applications/"+id.String()+"/rpc")
-			if err == nil {
-				a.name, a.icon = info.Name, info.Icon
-			}
-			a.done.Store(true)
-			c.u.win.Invalidate()
-		}()
-	})
-	if !a.done.Load() {
-		return "", ""
-	}
-	if a.icon != "" {
-		icon = "https://cdn.discordapp.com/app-icons/" + id.String() + "/" + a.icon + ".png?size=64"
-	}
-	return a.name, icon
+// appInfo is the name and the icon's address of the application id, empty
+// until they arrive, and whether they have.
+func (c *chatView) appInfo(id discord.AppID) (name, icon string, done bool) {
+	name, hash, done := c.appData(id)
+	return name, appIconAt(id, hash, "64"), done
 }
 
 // noteProfileExtras says in the log what kinds of widgets a profile came
@@ -334,7 +300,11 @@ func (c *chatView) layoutProfileGames(gtx layout.Context, w profileGames) layout
 	}
 	for _, g := range w.games[:min(len(w.games), 12)] {
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			name, icon := c.appInfo(g.AppID)
+			name, icon, done := c.appInfo(g.AppID)
+			if done && name == "" {
+				// One Discord does not know is left out, as on Discord.
+				return layout.Dimensions{}
+			}
 			if name == "" {
 				name = "…"
 			}

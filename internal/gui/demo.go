@@ -43,7 +43,9 @@ func (u *ui) startDemo() {
 		{Status: discord.OnlineStatus, Activities: []discord.Activity{{Type: discord.ListeningActivity, Name: "YouTube Music", Details: "Sample song", State: "Sample artist", Buttons: []string{"Listen Along"}, Metadata: &discord.ActivityMetadata{ButtonURLs: []string{"https://music.youtube.com"}}, Timestamps: &discord.ActivityTimestamps{Start: discord.UnixMsTimestamp(time.Now().Add(-56 * time.Minute).UnixMilli())}}}},
 		{Status: discord.OnlineStatus, Activities: []discord.Activity{{Type: discord.GameActivity, Name: "Counter-Strike", AppID: 1158877933042143272, SessionID: "demo"}}},
 		{Status: discord.IdleStatus},
-		{Status: discord.OnlineStatus, Activities: []discord.Activity{{Type: discord.CustomActivity, Name: "Custom Status", State: "Studying 📚"}}},
+		// Dani runs an Activity in the voice channel, whose card stands for
+		// the voice one in their profile.
+		{Status: discord.OnlineStatus, Activities: []discord.Activity{{Type: discord.CustomActivity, Name: "Custom Status", State: "Studying 📚"}, {Type: discord.GameActivity, Name: "Watch Together", AppID: 880218394199220334, Flags: embeddedActivityFlag, SessionID: "demo-voice-dani"}}},
 		{Status: discord.OnlineStatus},
 		{Status: discord.DoNotDisturbStatus, Activities: []discord.Activity{{Type: discord.CustomActivity, Name: "Custom Status", State: "busy"}}},
 		{Status: discord.OfflineStatus},
@@ -118,7 +120,11 @@ func (u *ui) startDemo() {
 	forum := discord.Channel{ID: discord.ChannelID(id(127)), GuildID: guild.ID, Type: discord.GuildForum, Name: "ideas", Position: 5, ParentID: cat.ID}
 	cab.ChannelSet(&forum, false)
 	for _, i := range []int{3, 0, 6, 1} {
-		cab.VoiceStateSet(guild.ID, &discord.VoiceState{GuildID: guild.ID, ChannelID: channels[5].ID, UserID: users[i].ID, SelfMute: i == 6, SelfStream: i == 0}, false)
+		vs := discord.VoiceState{GuildID: guild.ID, ChannelID: channels[5].ID, UserID: users[i].ID, SelfMute: i == 6, SelfStream: i == 0}
+		if i == 3 {
+			vs.SessionID = "demo-voice-dani"
+		}
+		cab.VoiceStateSet(guild.ID, &vs, false)
 	}
 
 	// Direct messages: one with a person and a group.
