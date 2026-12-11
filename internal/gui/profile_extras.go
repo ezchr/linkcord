@@ -32,6 +32,10 @@ type profileBadge struct {
 // animatedAvatarURL is the avatar of user as the profile card shows it:
 // their server profile's in a server, moving if it moves.
 func (c *chatView) animatedAvatarURL(guildID discord.GuildID, user discord.User) string {
+	// The avatar being changed in the Edit Profile window, as it will be.
+	if url, ok := c.previewAvatarURL(guildID, user); ok {
+		return url
+	}
 	hash, url := user.Avatar, user.AvatarURLWithType(discord.PNGImage)
 	if guildID.IsValid() {
 		if m, err := c.st.Cabinet.Member(guildID, user.ID); err == nil && m.Avatar != "" {
