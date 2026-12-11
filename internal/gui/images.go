@@ -468,8 +468,21 @@ func stillKey(key, url string) string {
 	return key
 }
 
+// demoPictures are the pictures the demo makes itself, by their addresses,
+// for what it shows that has none on Discord's servers.
+var demoPictures sync.Map // string → []byte
+
+// demoKey reports whether a picture's key is of one the demo makes, which
+// is made again each time rather than kept on disk.
+func demoKey(key string) bool {
+	return strings.Contains(key, "demo:")
+}
+
 // fetch downloads the picture at url.
 func (im *images) fetch(url string) ([]byte, error) {
+	if data, ok := demoPictures.Load(url); ok {
+		return data.([]byte), nil
+	}
 	// Small files, such as emoji and stickers, are kept as downloaded too,
 	// so that showing them at another size needs no download.
 	raw := ""
@@ -625,7 +638,7 @@ func (im *images) path(key string) string {
 }
 
 func (im *images) fromDisk(key string) (image.Image, error) {
-	if im.dir == "" {
+	if im.dir == "" || demoKey(key) {
 		return nil, os.ErrNotExist
 	}
 	p := im.path(key)
@@ -641,7 +654,7 @@ func (im *images) fromDisk(key string) (image.Image, error) {
 }
 
 func (im *images) toDisk(key string, img image.Image) {
-	if im.dir == "" {
+	if im.dir == "" || demoKey(key) {
 		return
 	}
 	var buf bytes.Buffer

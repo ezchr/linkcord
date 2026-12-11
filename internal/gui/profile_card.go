@@ -54,6 +54,12 @@ type cardLook struct {
 	bubble, bubbleEdge colorT
 	// tile is a game's tile behind its icon.
 	tile colorT
+	// button is a small secondary button, buttonHover hovered.
+	button, buttonHover colorT
+	// rolePill is the background of a role, rolePillEdge its outline.
+	rolePill, rolePillEdge colorT
+	// field is the box to message them, fieldHover hovered.
+	field, fieldHover colorT
 }
 
 // cardLook is how p's card is colored: Discord's popout on
@@ -71,7 +77,12 @@ func (c *chatView) cardLook(p *profileView) cardLook {
 		bubble:       mixSRGB(colorCard, colorText, 0.03),
 		bubbleEdge:   mixSRGB(colorCard, profileGray, 0.12),
 		tile:         mixSRGB(colorCard, profileGray, 0.20),
+		button:       withAlpha(profileGray, 0x20),
+		buttonHover:  withAlpha(profileGray, 0x38),
+		field:        mixSRGB(colorCard, rgb(0x000000), 0.12),
+		fieldHover:   mixSRGB(colorCard, rgb(0x000000), 0.2),
 	}
+	l.rolePill, l.rolePillEdge = l.pill, colorT{}
 	// Discord's overlay is --neutral-73 on --neutral-79: #2c2d32 on
 	// #242429, as Linkcord's own card color is.
 	if colorCard == rgb(0x242429) {
@@ -91,6 +102,10 @@ func (c *chatView) cardLook(p *profileView) cardLook {
 	l.pill = withAlpha(profileGray, 0x12)
 	l.pillEdge = withAlpha(rgb(0xffffff), 0x14)
 	l.tile = withAlpha(rgb(0xffffff), 0x1c)
+	l.rolePill = l.pill
+	// The custom theme's secondary buttons are white at 8%, 16% hovered.
+	l.button, l.buttonHover = withAlpha(rgb(0xffffff), 0x14), withAlpha(rgb(0xffffff), 0x29)
+	l.field, l.fieldHover = withAlpha(rgb(0x000000), 0x30), withAlpha(rgb(0x000000), 0x48)
 	// The bubble is --background-surface-highest mixed half with the
 	// profile's darker color at its full saturation, as Discord's theme
 	// mixes its base color: a dark tint of the theme, or a light one for
@@ -104,6 +119,21 @@ func (c *chatView) cardLook(p *profileView) cardLook {
 	if profileLight(pt) {
 		l.bubble = mixSRGB(rgb(0xf2f2f3), hsl{h: h, s: 1, l: 0.9}.rgb(), 0.5)
 		l.bubbleEdge = mixSRGB(l.bubble, rgb(0x000000), 0.08)
+		// Discord's light profile: its cards are white at 24%, 36%
+		// hovered, its lines black at 8%, its pills the light theme's
+		// faint gray outlined at 20%, its roles white at half outlined in
+		// --primary-660 at 20%, its buttons white at 72%, 92% hovered.
+		// Black over light shows lighter in Gio's blending: a little more.
+		l.overlay = withAlpha(rgb(0xffffff), 0x3d)
+		l.overlayHover = withAlpha(rgb(0xffffff), 0x5c)
+		l.rule = withAlpha(rgb(0x000000), 0x1f)
+		l.pill = withAlpha(profileGray, 0x26)
+		l.pillEdge = withAlpha(profileGray, 0x40)
+		l.tile = withAlpha(rgb(0x000000), 0x1c)
+		l.rolePill = withAlpha(rgb(0xffffff), 0x80)
+		l.rolePillEdge = withAlpha(rgb(0x23252b), 0x40)
+		l.button, l.buttonHover = withAlpha(rgb(0xffffff), 0xb8), withAlpha(rgb(0xffffff), 0xeb)
+		l.field, l.fieldHover = withAlpha(rgb(0xffffff), 0x80), withAlpha(rgb(0xffffff), 0xb0)
 	} else {
 		l.bubble = mixSRGB(rgb(0x2c2d32), hsl{h: h, s: 1, l: 0.05}.rgb(), 0.5)
 		l.bubbleEdge = mixSRGB(l.bubble, rgb(0xffffff), 0.16)
@@ -359,7 +389,9 @@ func (c *chatView) layoutPopoutHeader(gtx layout.Context, p *profileView, user d
 	}
 
 	// The buttons over the banner, 12 from the right and 8 from the top,
-	// 8 apart, as Discord's: its friend button and the menu.
+	// 8 apart, as Discord's: Mod View, its friend button and the menu,
+	// their icons white whatever the theme.
+	white := rgb(0xffffff)
 	if !p.panel {
 		s := gtx.Dp(32)
 		x := width - s - gtx.Dp(12) + inset
@@ -367,47 +399,79 @@ func (c *chatView) layoutPopoutHeader(gtx layout.Context, p *profileView, user d
 			t := op.Offset(image.Pt(x, gtx.Dp(8))).Push(gtx.Ops)
 			bgtx := gtx
 			bgtx.Constraints = layout.Exact(image.Pt(s, s))
-			c.bannerButton(bgtx, click, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 18, col) })
+			c.bannerButton(bgtx, p, click, func(gtx layout.Context) layout.Dimensions { return icon(gtx, ic, 18, col) })
 			t.Pop()
 			x -= s + gtx.Dp(8)
 		}
-		round(&p.more, iconMore, colorHeader)
+		round(&p.more, iconMore, white)
 		if rel := c.relationship(user.ID); rel != discord.BlockedRelationship && !user.Bot && user.ID != c.me.ID {
-			ic, col := iconMenuInvite, colorHeader
+			ic, col := iconMenuInvite, white
 			switch rel {
 			case discord.FriendRelationship:
 				ic = iconFriends
 			case discord.SentFriendRequest:
-				ic, col = iconPending, colorText
+				ic = iconPending
 			case discord.IncomingFriendRequest:
 				ic, col = iconCheck, colorGreen
 			}
 			round(&p.friend, ic, col)
 		}
+		if c.canModView(p.guildID, user.ID) {
+			round(&p.modView, iconModView, white)
+		}
 		// Linkcord's own: saving the banner.
 		if bannerURL != "" && !c.u.app.NoBannerDownload {
-			round(&p.saveBanner, iconDownload, colorHeader)
+			round(&p.saveBanner, iconDownload, white)
 		}
 	} else if bannerURL != "" && !c.u.app.NoBannerDownload {
 		s := gtx.Dp(32)
 		t := op.Offset(image.Pt(width-s-gtx.Dp(12)+inset, gtx.Dp(8))).Push(gtx.Ops)
 		bgtx := gtx
 		bgtx.Constraints = layout.Exact(image.Pt(s, s))
-		c.bannerButton(bgtx, &p.saveBanner, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconDownload, 18, colorHeader) })
+		c.bannerButton(bgtx, p, &p.saveBanner, func(gtx layout.Context) layout.Dimensions { return icon(gtx, iconDownload, 18, white) })
 		t.Pop()
 	}
 	return layout.Dimensions{Size: image.Pt(width, headerH)}
 }
 
+// iconModView is Discord's Moderation glyph, of its Mod View button.
+var iconModView = dcIconSetAutoMod
+
+// canModView reports whether the banner of id's card in a server has
+// Discord's Mod View button: for one who may moderate its members, on
+// others' cards (study, module 985925).
+func (c *chatView) canModView(guildID discord.GuildID, id discord.UserID) bool {
+	return guildID.IsValid() && id != c.me.ID && c.guildPerms(guildID)&memberSafetyPerms != 0
+}
+
+// openModView shows id in the server's Members page, Linkcord's nearest
+// to Discord's Mod View: the settings opened there, searched for them.
+func (c *chatView) openModView(guildID discord.GuildID, id discord.UserID) {
+	c.openGuildSettings(guildID)
+	if !c.gset.open {
+		return
+	}
+	c.showGuildPage(gsMembers)
+	c.gset.lists.memberSearch.SetText(id.String())
+}
+
 // bannerButton is a round button over the banner, as Discord's: 32 wide,
 // black at half, with a faint white edge.
-func (c *chatView) bannerButton(gtx layout.Context, click *widget.Clickable, w layout.Widget) layout.Dimensions {
+func (c *chatView) bannerButton(gtx layout.Context, p *profileView, click *widget.Clickable, w layout.Widget) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		s := gtx.Constraints.Max.X
 		a := uint8(0x85)
 		if click.Hovered() {
 			a = 0x9a
+		}
+		// Black over a light banner shows lighter in Gio's blending than
+		// in Discord's: more of it, to look as dark.
+		if _, light := p.profileThemed(); light {
+			a = 0xcc
+			if click.Hovered() {
+				a = 0xdd
+			}
 		}
 		r := image.Rect(0, 0, s, s)
 		paint.FillShape(gtx.Ops, withAlpha(rgb(0x000000), a), clip.Ellipse(r).Op(gtx.Ops))
@@ -424,9 +488,6 @@ func (c *chatView) bannerButton(gtx layout.Context, click *widget.Clickable, w l
 func (c *chatView) layoutStatusBubble(gtx layout.Context, p *profileView, cs *discord.Activity, look cardLook) layout.Dimensions {
 	th := c.u.th
 	text := colorText
-	if look.themed && profileLight(look.ringFrame(p)) {
-		text = rgb(0x1e1f22)
-	}
 	content := func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: unit.Dp(8), Bottom: unit.Dp(8), Left: unit.Dp(12), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if cs == nil {
@@ -503,13 +564,6 @@ func (c *chatView) layoutStatusBubble(gtx layout.Context, p *profileView, cs *di
 		call.Add(gtx.Ops)
 	}
 	return layout.Dimensions{Size: size}
-}
-
-// ringFrame is the profile's top color as it is, for telling a light
-// profile.
-func (l cardLook) ringFrame(p *profileView) colorT {
-	top, _, _ := p.data.themeFrame(p.guildID)
-	return top
 }
 
 // layoutPopoutNames is the display name, 20 semibold, and under it the
@@ -791,20 +845,20 @@ func (c *chatView) layoutPopoutBio(gtx layout.Context, p *profileView, bio strin
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return profileSmallButton(gtx, th, &p.bioMore, "View Full Bio")
+			return profileSmallButton(gtx, th, c.cardLook(p), &p.bioMore, "View Full Bio")
 		}),
 	)
 }
 
 // profileSmallButton is Discord's small secondary button: 12 medium on the
-// faint gray, 24 high.
-func profileSmallButton(gtx layout.Context, th *material.Theme, click *widget.Clickable, txt string) layout.Dimensions {
+// card's secondary color, 24 high.
+func profileSmallButton(gtx layout.Context, th *material.Theme, look cardLook, click *widget.Clickable, txt string) layout.Dimensions {
 	gtx.Constraints.Min = image.Point{}
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		bg := withAlpha(profileGray, 0x20)
+		bg := look.button
 		if click.Hovered() {
-			bg = withAlpha(profileGray, 0x38)
+			bg = look.buttonHover
 		}
 		return rounded(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(5), Bottom: unit.Dp(5), Left: unit.Dp(10), Right: unit.Dp(10)}.Layout(gtx,
@@ -828,16 +882,22 @@ func profileGameIDs(d *profileData) []discord.AppID {
 }
 
 // layoutGameCollection is Discord's Game Collection card: its name on the
-// left, and on the right the first games' icons, 24 and 4 apart, the
-// fourth dimmed under "+N" when there are more, which opens the full
-// profile.
+// left, and on the right the icons of the first four games that have one,
+// 24 and 4 apart, the last dimmed under "+N" of the rest when there are
+// more than four, which opens the full profile. A game whose icon is not
+// known yet, or that has none, is left out, as Discord's.
 func (c *chatView) layoutGameCollection(gtx layout.Context, p *profileView, games []discord.AppID, look cardLook) layout.Dimensions {
 	th := c.u.th
 	if p.gamesBtn.Clicked(gtx) {
 		p.popout, p.panel = false, false
 		p.scroll.Position = layout.Position{}
 	}
-	shown := games[:min(len(games), 4)]
+	var shown []discord.AppID
+	for _, id := range games {
+		if _, icon, _ := c.appInfo(id); icon != "" && len(shown) < 4 {
+			shown = append(shown, id)
+		}
+	}
 	return p.gamesBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		bg := look.overlay
@@ -880,7 +940,7 @@ func (c *chatView) gameTile(gtx layout.Context, id discord.AppID, look cardLook,
 	r := image.Rectangle{Max: image.Pt(s, s)}
 	rr := gtx.Dp(4)
 	paint.FillShape(gtx.Ops, look.tile, clip.UniformRRect(r, rr).Op(gtx.Ops))
-	name, url := c.appInfo(id)
+	name, url, _ := c.appInfo(id)
 	if url != "" {
 		macro := op.Record(gtx.Ops)
 		c.u.picture(gtx, url, 24, colorT{}, name, rr)
@@ -948,6 +1008,9 @@ func (c *chatView) layoutPopoutActivity(gtx layout.Context, p *profileView, a di
 	if img == "" && a.Type == discord.GameActivity {
 		img = c.appIconURL(a.AppID)
 	}
+	// A game without a picture, or before its icon arrives, has Discord's
+	// gamepad on a tile, as the Activity cards of the members.
+	gamepad := img == "" && a.Type == discord.GameActivity
 	if p.activityMenus == nil {
 		p.activityMenus = make(map[string]*widget.Clickable)
 	}
@@ -981,6 +1044,16 @@ func (c *chatView) layoutPopoutActivity(gtx layout.Context, p *profileView, a di
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if gamepad {
+								return layout.Inset{Right: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									s := gtx.Dp(60)
+									paint.FillShape(gtx.Ops, look.tile, clip.UniformRRect(image.Rectangle{Max: image.Pt(s, s)}, gtx.Dp(8)).Op(gtx.Ops))
+									gtx.Constraints = layout.Exact(image.Pt(s, s))
+									return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+										return dcIconGameController.Layout(gtx, 32, colorMuted)
+									})
+								})
+							}
 							if img == "" {
 								return layout.Dimensions{}
 							}
@@ -1045,11 +1118,13 @@ func (c *chatView) layoutPopoutActivity(gtx layout.Context, p *profileView, a di
 }
 
 // profileVoiceChannel is the voice channel the card says the user is in,
-// by Discord's rule: none while they are offline; in a server, only one of
-// that server, elsewhere one of any; only one the user may see; and not
-// while they stream, which their stream's card shows.
+// by Discord's rule: none while they are offline or their profile is
+// private; in a server, only one of that server, elsewhere one of any; only
+// one the user may see; not while they stream, which their stream's card
+// shows; and not while they run an Activity in it, whose card shows it
+// (study, modules 343129 and 489379).
 func (c *chatView) profileVoiceChannel(p *profileView, id discord.UserID) (discord.Channel, bool) {
-	if c.profileOffline(p, id) {
+	if c.profileOffline(p, id) || p.data != nil && p.data.Private {
 		return discord.Channel{}, false
 	}
 	guilds := c.guildOrder
@@ -1068,9 +1143,27 @@ func (c *chatView) profileVoiceChannel(p *profileView, id discord.UserID) (disco
 		if ch.Type != discord.DirectMessage && ch.Type != discord.GroupDM && !c.myPerms(ch.ID).Has(discord.PermissionViewChannel) {
 			continue
 		}
+		if voiceSession(c.presence(p.guildID, id), *vs) {
+			return discord.Channel{}, false
+		}
 		return *ch, true
 	}
 	return discord.Channel{}, false
+}
+
+// voiceSession reports whether pr has an Activity run in the voice session
+// of vs, as Discord finds a voice activity: embedded, its session that of
+// the voice state.
+func voiceSession(pr *discord.Presence, vs discord.VoiceState) bool {
+	if pr == nil || vs.SessionID == "" {
+		return false
+	}
+	for _, a := range pr.Activities {
+		if a.Flags&embeddedActivityFlag != 0 && a.SessionID == vs.SessionID {
+			return true
+		}
+	}
+	return false
 }
 
 // canEditRoles reports whether the user may give the member roles or take
@@ -1114,11 +1207,17 @@ func (c *chatView) layoutProfileRoles(gtx layout.Context, p *profileView, user d
 	}
 	pill := func(gtx layout.Context, w layout.Widget) layout.Dimensions {
 		return layout.Inset{Right: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return rounded(gtx, look.pill, 4, func(gtx layout.Context) layout.Dimensions {
+			dims := rounded(gtx, look.rolePill, 4, func(gtx layout.Context) layout.Dimensions {
 				return layout.UniformInset(unit.Dp(4)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return centerIn(gtx, 14, w)
 				})
 			})
+			// A light profile's roles are outlined.
+			if look.rolePillEdge.A != 0 {
+				r := image.Rectangle{Max: dims.Size}
+				paint.FillShape(gtx.Ops, look.rolePillEdge, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(4)).Path(gtx.Ops), Width: 1}.Op())
+			}
+			return dims
 		})
 	}
 	var children []layout.FlexChild
@@ -1199,15 +1298,9 @@ func (c *chatView) layoutMessageBox(gtx layout.Context, p *profileView, user dis
 	}
 	return p.message.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		bg := withAlpha(rgb(0x000000), 0x30)
-		if !look.themed {
-			bg = mixSRGB(look.bg, rgb(0x000000), 0.12)
-		}
+		bg := look.field
 		if p.message.Hovered() {
-			bg = withAlpha(rgb(0x000000), 0x48)
-			if !look.themed {
-				bg = mixSRGB(look.bg, rgb(0x000000), 0.2)
-			}
+			bg = look.fieldHover
 		}
 		return roundedOutlined(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
