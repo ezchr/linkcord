@@ -81,7 +81,9 @@ func (c *chatView) layoutEmojiPicker(gtx layout.Context) layout.Dimensions {
 		}
 		if e, ok := ev.(key.Event); ok && e.State == key.Press {
 			c.comp.emoji = nil
-			gtxFocus(c)
+			if p.onPick == nil {
+				gtxFocus(c)
+			}
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}
 	}
@@ -189,7 +191,10 @@ func (c *chatView) emojiBody(gtx layout.Context, p *emojiPicker) (layout.Widget,
 		for _, cl := range r.cells {
 			if cl.click.Clicked(gtx) && !cl.locked {
 				c.noteEmojiUse(cl)
-				if p.reactAll {
+				if p.onPick != nil {
+					pick := p.onPick
+					c.u.post(func() { pick(cl) })
+				} else if p.reactAll {
 					e := emojiOfCell(cl)
 					c.u.post(func() { c.bulkReact(e) })
 				} else if id := p.react; id.IsValid() {

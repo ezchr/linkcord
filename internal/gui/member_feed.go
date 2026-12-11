@@ -173,47 +173,6 @@ func (c *chatView) openFeedSettings() {
 	})
 }
 
-// openFeedAbout tells what the Activity section is, as Discord's About
-// Recent Activity.
-func (c *chatView) openFeedAbout() {
-	th := c.u.th
-	notes := []struct {
-		icon *svgIcon
-		text string
-	}{
-		{dcIconMembers, "See the activity of people you talk to most"},
-		{dcIconReply, "Spark a conversation with a reply or emoji"},
-		{dcIconUserCircle, "View and delete your past activity from your profile"},
-		{actIconSettings, "Manage your Activity Privacy or learn more"},
-	}
-	at := c.pointerAt
-	c.openMenu(at, 320, func() []menuItem {
-		items := []menuItem{
-			{w: func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(bold(label(th, 16, colorHeader, "About Recent Activity")).Layout),
-					layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-					layout.Rigid(label(th, 13, colorMuted, "Keep up with what your friends are doing and easily start a conversation or join them!").Layout),
-					layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
-					layout.Rigid(bold(label(th, 14, colorText, "What you can do")).Layout),
-				)
-			}},
-		}
-		for _, n := range notes {
-			items = append(items, menuItem{w: func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return n.icon.Layout(gtx, 18, colorMuted) }),
-					layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
-					layout.Flexed(1, medium(label(th, 14, colorMuted, n.text)).Layout),
-				)
-			}})
-		}
-		return items
-	})
-	// Opened from the settings menu, it stays open after that closes.
-	c.menu.stay = true
-}
-
 // feedBadge is a line of the details of a card: a glyph and its text.
 type feedBadge struct {
 	icon *svgIcon
@@ -222,6 +181,8 @@ type feedBadge struct {
 	iconGreen, textGreen bool
 	// timer redraws it every second.
 	timer bool
+	// tip, if any, is said over it under the pointer.
+	tip string
 }
 
 // feedCard is what a card shows: the title in bold, the details under it
@@ -290,9 +251,18 @@ func agoShort(d time.Duration) string {
 // is, if live; voice is the voice channel shown, if any; streaming whether
 // the author streams there.
 func buildFeedCard(e *feedEntry, act *discord.Activity, voice *discord.Channel, streaming bool, now time.Time) feedCard {
+	return buildFeedCardAt(e, act, voice, streaming, now, false)
+}
+
+// buildFeedCardAt works out a card, or with popout the badges of the
+// entry's popout, which Discord words and colors apart (506326, its
+// locations CARD and POPOUT): there what goes on now is not green, the
+// voice channel is left out, the tooltips of the card are said in full, and
+// the weekly ones say what they are.
+func buildFeedCardAt(e *feedEntry, act *discord.Activity, voice *discord.Channel, streaming bool, now time.Time, popout bool) feedCard {
 	var card feedCard
 	x := e.Extra
-	green := e.liveNow(now)
+	green := e.liveNow(now) && !popout
 	timeBadge := func(icon *svgIcon, greenOK bool) feedBadge {
 		t, timer := feedTimeText(e, act, now)
 		return feedBadge{icon: icon, text: t, iconGreen: green && greenOK, textGreen: green && greenOK, timer: timer || e.live()}
@@ -312,7 +282,7 @@ func buildFeedCard(e *feedEntry, act *discord.Activity, voice *discord.Channel, 
 				bs = append(bs, feedBadge{icon: actIconGroup, text: t})
 			}
 		}
-		if voice != nil {
+		if voice != nil && !popout {
 			bs = append(bs, feedBadge{icon: actIconVoiceNormal, text: voice.Name})
 		}
 		if x.ApplicationID.IsValid() && int(now.Sub(x.ApplicationID.Time()).Hours()/24) <= 7 {
@@ -320,10 +290,14 @@ func buildFeedCard(e *feedEntry, act *discord.Activity, voice *discord.Channel, 
 		}
 		if all {
 			if t := e.trait(traitFirstTime); t != nil && t.FirstTime {
-				bs = append(bs, feedBadge{icon: actIconNewUser, text: "New Player", iconGreen: true})
+				bs = append(bs, feedBadge{icon: actIconNewUser, text: "New Player", iconGreen: !popout})
 			}
 			if t := e.trait(traitStreakDays); t != nil && t.StreakCountDays >= 3 && now.Sub(e.ID.Time()) <= 48*time.Hour {
-				bs = append(bs, feedBadge{icon: actIconFlash, text: fmt.Sprintf("%dx Streak", t.StreakCountDays)})
+				b := feedBadge{icon: actIconFlash, text: fmt.Sprintf("%dx Streak", t.StreakCountDays)}
+				if !popout {
+					b.tip = fmt.Sprintf("Played %d days in a row", t.StreakCountDays)
+				}
+				bs = append(bs, b)
 			}
 		}
 		if t := e.trait(traitTrending); t != nil && t.Trending != 0 {
@@ -331,13 +305,27 @@ func buildFeedCard(e *feedEntry, act *discord.Activity, voice *discord.Channel, 
 		}
 		if all {
 			if t := e.trait(traitResurrected); t != nil && t.ResurrectedLastPlayed != "" {
-				bs = append(bs, feedBadge{icon: actIconRetry, text: "Returning"})
+				// The card says it returns and when in its tooltip; the
+				// popout says when.
+				b := feedBadge{icon: actIconRetry, text: "Returning"}
+				if last, err := time.Parse(time.RFC3339, t.ResurrectedLastPlayed); err == nil {
+					if popout {
+						b.text = returningText(last, now)
+					} else {
+						b.tip = returningText(last, now)
+					}
+				}
+				bs = append(bs, b)
 			}
 		}
 		if t := e.trait(traitMarathon); t != nil && t.Marathon {
 			if d := e.trait(traitDuration); d != nil {
 				if h := int(math.Round(float64(d.DurationSeconds) / 3600)); h > 0 {
-					bs = append(bs, feedBadge{icon: actIconTimer, text: fmt.Sprintf("%dh Marathon", h)})
+					b := feedBadge{icon: actIconTimer, text: fmt.Sprintf("%dh Marathon", h)}
+					if !popout && !e.live() {
+						b.tip = fmt.Sprintf("Played for %dh", h)
+					}
+					bs = append(bs, b)
 				}
 			}
 		}
@@ -360,7 +348,12 @@ func buildFeedCard(e *feedEntry, act *discord.Activity, voice *discord.Channel, 
 		}
 		card.title = x.GameName
 		if d := e.trait(traitDuration); d != nil {
-			card.badges = []feedBadge{{icon: actIconTrophy, text: fmt.Sprintf("Most played: %dh", int(math.Round(float64(d.DurationSeconds)/3600)))}}
+			h := int(math.Round(float64(d.DurationSeconds) / 3600))
+			text := fmt.Sprintf("Most played: %dh", h)
+			if popout {
+				text = fmt.Sprintf("Most played — %dh this week", h)
+			}
+			card.badges = []feedBadge{{icon: actIconTrophy, text: text}}
 		}
 	case feedTopArtist:
 		if !weekly() {
@@ -370,7 +363,11 @@ func buildFeedCard(e *feedEntry, act *discord.Activity, voice *discord.Channel, 
 			card.title = x.Artist.Name
 		}
 		if t := e.trait(traitAggregateCount); t != nil {
-			card.badges = []feedBadge{{icon: actIconTrophy, text: fmt.Sprintf("%d tracks this week", t.Count)}}
+			text := fmt.Sprintf("%d tracks this week", t.Count)
+			if popout {
+				text = fmt.Sprintf("Top Artist — %d tracks this week", t.Count)
+			}
+			card.badges = []feedBadge{{icon: actIconTrophy, text: text}}
 		}
 		if x.Media != nil {
 			card.image = x.Media.ImageURL
@@ -385,7 +382,10 @@ func buildFeedCard(e *feedEntry, act *discord.Activity, voice *discord.Channel, 
 			artist = m.Artists[0].Name
 		}
 		card.title = strings.ReplaceAll(cmp.Or(artist, m.Title), "; ", ", ")
-		card.badges = []feedBadge{timeBadge(actIconMusic, true)}
+		// The popout of a song has no badges, its time is on its bar.
+		if !popout {
+			card.badges = []feedBadge{timeBadge(actIconMusic, true)}
+		}
 		card.image = m.ImageURL
 	case feedWatchedMedia:
 		card.title = x.MediaTitle
@@ -404,6 +404,29 @@ func buildFeedCard(e *feedEntry, act *discord.Activity, voice *discord.Channel, 
 		}
 	}
 	return card
+}
+
+// returningText is how long the game had not been played, last played at
+// last, as Discord's "Returning after 3 months", in days under a month.
+func returningText(last, now time.Time) string {
+	months := 0
+	for last.AddDate(0, months+1, 0).Before(now) || last.AddDate(0, months+1, 0).Equal(now) {
+		months++
+	}
+	plural := func(n int, one string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %ss", n, one)
+	}
+	if months > 0 {
+		return "Returning after " + plural(months, "month")
+	}
+	days := int(now.Sub(last).Hours() / 24)
+	if days <= 0 {
+		return "Returning after"
+	}
+	return "Returning after " + plural(days, "day")
 }
 
 // partyText is the state of an activity with the size of its party, as
@@ -446,7 +469,8 @@ func (c *chatView) feedVoice(guildID discord.GuildID, e *feedEntry) (*discord.Ch
 
 // layoutFeedCard is the card of an entry: the author's picture and name,
 // the title, two lines of details at most, side by side, and the picture.
-// A click opens the author's profile.
+// Hovered 100 ms or clicked, it opens its popout, as Discord's; it looks
+// hovered while that shows.
 func (c *chatView) layoutFeedCard(gtx layout.Context, ch *discord.Channel, e feedEntry, now time.Time) layout.Dimensions {
 	th := c.u.th
 	guildID := ch.GuildID
@@ -454,13 +478,18 @@ func (c *chatView) layoutFeedCard(gtx layout.Context, ch *discord.Channel, e fee
 	voice, streaming := c.feedVoice(guildID, &e)
 	card := buildFeedCard(&e, act, voice, streaming, now)
 	author := c.feedUser(guildID, e.AuthorID)
-	click := c.feedClick("card" + e.key())
-	if click.Clicked(gtx) && author.ID.IsValid() {
-		c.openProfile(author, guildID)
-	}
+	key := e.key()
+	click := c.feedClick("card" + key)
+	hv := c.feedPop.cardHover(key)
+	hv.update(gtx)
 	// Discord's row is 72 high, card or not.
 	if card.none {
 		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(72))}
+	}
+	if click.Clicked(gtx) && author.ID.IsValid() {
+		// The card is under the pointer: it opens at once.
+		c.noteFeedCard(key, e, *ch, c.pointerAt.Sub(hv.at), c.feedPop.overSize, now)
+		c.showFeedPopout()
 	}
 	for _, b := range card.badges {
 		if b.timer {
@@ -469,9 +498,9 @@ func (c *chatView) layoutFeedCard(gtx layout.Context, ch *discord.Channel, e fee
 		}
 	}
 	return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		dims := click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			pointer.CursorPointer.Add(gtx.Ops)
-			hovered := click.Hovered()
+			hovered := click.Hovered() || c.feedPop.shown && c.feedPop.key == key
 			bg := colorCard
 			if hovered {
 				bg = mixSRGB(colorCard, colorText, 0.06)
@@ -495,7 +524,7 @@ func (c *chatView) layoutFeedCard(gtx layout.Context, ch *discord.Channel, e fee
 									return oneLine(medium(label(th, 14, col, card.title))).Layout(gtx)
 								}),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return c.layoutFeedBadges(gtx, card.badges)
+									return c.layoutFeedBadges(gtx, key, card.badges)
 								}),
 							)
 						}),
@@ -507,6 +536,13 @@ func (c *chatView) layoutFeedCard(gtx layout.Context, ch *discord.Channel, e fee
 				})
 			})
 		})
+		hv.area(gtx, dims.Size)
+		if hv.on {
+			// Where the card is in the window: where the pointer is, less
+			// where it is on the card.
+			c.noteFeedCard(key, e, *ch, c.pointerAt.Sub(hv.at), dims.Size, now)
+		}
+		return dims
 	})
 }
 
@@ -584,14 +620,15 @@ func (c *chatView) layoutFeedAuthor(gtx layout.Context, guildID discord.GuildID,
 	)
 }
 
-// layoutFeedBadges is the details of a card: its first two badges side by
-// side, 8 apart, the second cut short where they do not both fit.
-func (c *chatView) layoutFeedBadges(gtx layout.Context, badges []feedBadge) layout.Dimensions {
+// layoutFeedBadges is the details of the card of key: its first two
+// badges side by side, 8 apart, the second cut short where they do not
+// both fit. Those with a tip say it under the pointer.
+func (c *chatView) layoutFeedBadges(gtx layout.Context, key string, badges []feedBadge) layout.Dimensions {
 	th := c.u.th
 	if len(badges) > 2 {
 		badges = badges[:2]
 	}
-	one := func(b feedBadge) layout.Widget {
+	one := func(i int, b feedBadge) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
 			ic, tx := colorMuted, colorMuted
 			if b.iconGreen {
@@ -600,21 +637,30 @@ func (c *chatView) layoutFeedBadges(gtx layout.Context, badges []feedBadge) layo
 			if b.textGreen {
 				tx = colorGreen
 			}
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return b.icon.Layout(gtx, 12, ic) }),
 				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
 				layout.Rigid(oneLine(label(th, 12, tx, b.text)).Layout),
 			)
+			if b.tip != "" {
+				hv := c.feedPop.badgeHover(fmt.Sprintf("%s/%d", key, i))
+				hv.update(gtx)
+				hv.area(gtx, dims.Size)
+				if hv.on {
+					c.feedTip(gtx, dims.Size, b.tip)
+				}
+			}
+			return dims
 		}
 	}
 	// The first keeps the width it needs, the second the rest.
 	var children []layout.FlexChild
 	for i, b := range badges {
 		if i > 0 {
-			children = append(children, layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout), layout.Flexed(1, one(b)))
+			children = append(children, layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout), layout.Flexed(1, one(i, b)))
 			continue
 		}
-		children = append(children, layout.Rigid(one(b)))
+		children = append(children, layout.Rigid(one(i, b)))
 	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 }

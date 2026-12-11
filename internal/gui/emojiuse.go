@@ -51,12 +51,7 @@ func (c *chatView) frequentEmoji(p *emojiPicker) []*emojiCell {
 	for _, u := range c.u.app.EmojiUse {
 		uses = append(uses, u)
 	}
-	slices.SortFunc(uses, func(a, b emojiUse) int {
-		if a.Count != b.Count {
-			return cmp.Compare(b.Count, a.Count)
-		}
-		return b.Last.Compare(a.Last)
-	})
+	sortEmojiUses(uses)
 	var cells []*emojiCell
 	for _, u := range uses[:min(len(uses), maxFrequent)] {
 		// The same cell as in its own section, keyed apart so both draw.
@@ -64,4 +59,15 @@ func (c *chatView) frequentEmoji(p *emojiPicker) []*emojiCell {
 		cells = append(cells, cl)
 	}
 	return cells
+}
+
+// sortEmojiUses puts the emoji picked most first, the newest of those
+// picked as often first.
+func sortEmojiUses(uses []emojiUse) {
+	slices.SortFunc(uses, func(a, b emojiUse) int {
+		if a.Count != b.Count {
+			return cmp.Compare(b.Count, a.Count)
+		}
+		return b.Last.Compare(a.Last)
+	})
 }
