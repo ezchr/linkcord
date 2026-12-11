@@ -98,6 +98,8 @@ type profileGames struct {
 
 type widgetGame struct {
 	AppID   discord.AppID `json:"application_id"`
+	// GameID is the game as Discord sends it now, in place of AppID.
+	GameID  discord.AppID `json:"game_id"`
 	Comment string        `json:"comment"`
 }
 
@@ -131,6 +133,9 @@ func gameWidgets(raw []json.RawMessage) []profileGames {
 			kind, games = w.Data.Type, w.Data.Games
 		}
 		for _, g := range games {
+			if !g.AppID.IsValid() {
+				g.AppID = g.GameID
+			}
 			if g.AppID.IsValid() {
 				byKind[kind] = append(byKind[kind], g)
 			}

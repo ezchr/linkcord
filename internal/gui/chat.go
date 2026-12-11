@@ -1177,6 +1177,10 @@ func (c *chatView) authorName(guildID discord.GuildID, m discord.Message) string
 // memberName is how a user is called in a server: their nickname, display
 // name, or username. member may be nil.
 func (c *chatView) memberName(guildID discord.GuildID, userID discord.UserID, member *discord.Member) string {
+	// The nickname being changed in the Edit Profile window, as it will be.
+	if n, ok := c.previewNick(guildID, userID); ok {
+		return n
+	}
 	if n := c.knownName(guildID, userID, member); n != "" {
 		return n
 	}

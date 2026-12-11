@@ -146,6 +146,11 @@ type images struct {
 	// avatarColor, computed once off the window's goroutine; a key with
 	// ok false is being computed.
 	colors map[string]avatarColorEntry
+
+	// local are pictures picked on this computer and not sent yet, by a
+	// token that stands for their hash in the addresses that show them, as
+	// the Edit Profile window previews a new avatar or banner.
+	local sync.Map // token → []byte
 }
 
 type avatarColorEntry struct {
@@ -470,6 +475,9 @@ func stillKey(key, url string) string {
 
 // fetch downloads the picture at url.
 func (im *images) fetch(url string) ([]byte, error) {
+	if data, ok := im.localPicture(url); ok {
+		return data, nil
+	}
 	// Small files, such as emoji and stickers, are kept as downloaded too,
 	// so that showing them at another size needs no download.
 	raw := ""
@@ -484,6 +492,24 @@ func (im *images) fetch(url string) ([]byte, error) {
 		writeFile(raw, data)
 	}
 	return data, err
+}
+
+// addLocal has the addresses with token in them show data, a picture of
+// this computer.
+func (im *images) addLocal(token string, data []byte) {
+	im.local.Store(token, data)
+}
+
+// localPicture is the picture added for a token in url, if any.
+func (im *images) localPicture(url string) (data []byte, ok bool) {
+	im.local.Range(func(k, v any) bool {
+		if strings.Contains(url, k.(string)) {
+			data, ok = v.([]byte)
+			return false
+		}
+		return true
+	})
+	return data, ok
 }
 
 func (im *images) fetchNet(url string) ([]byte, error) {

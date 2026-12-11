@@ -328,6 +328,9 @@ type profileKey struct {
 func (c *chatView) updateProfile(gtx layout.Context) {
 	p := c.profile
 	if p.backdrop.Clicked(gtx) || p.closeBtn.Clicked(gtx) {
+		if c.keepProfileEditor(p) {
+			return
+		}
 		c.profile = nil
 		return
 	}
