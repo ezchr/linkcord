@@ -145,6 +145,10 @@ type emojiPicker struct {
 	react discord.MessageID
 	// reactAll is that it reacts to every message selected instead.
 	reactAll bool
+	// onPick, if set, is given the emoji picked in place of the box or a
+	// message, as for the reply to an Activity card; the picker is then
+	// drawn by what opened it.
+	onPick func(cl *emojiCell)
 
 	// tab is the page shown: GIFs, stickers or emoji.
 	tab  int
@@ -168,7 +172,7 @@ const (
 
 // reacting reports whether the emoji picked is a reaction, to one message
 // or to those selected, and not text for the box.
-func (p *emojiPicker) reacting() bool { return p.reactAll || p.react.IsValid() }
+func (p *emojiPicker) reacting() bool { return p.reactAll || p.react.IsValid() || p.onPick != nil }
 
 func newEmojiPicker() *emojiPicker {
 	p := &emojiPicker{cells: make(map[string]*emojiCell), railClicks: make(map[string]*widget.Clickable), tab: tabEmoji}

@@ -447,6 +447,10 @@ type chatView struct {
 	// section, and feedClicks the clicks of its header and cards.
 	feed       memberFeed
 	feedClicks map[string]*widget.Clickable
+	// feedPop is the popout of the Activity cards, feedAbout the modal
+	// About Recent Activity.
+	feedPop   feedPopout
+	feedAbout feedAbout
 	// rightTags watch right clicks on what has a menu, by name.
 	rightTags map[string]*int
 	// voiceClicks open the profiles of the people in voice channels.
@@ -1807,6 +1811,8 @@ func (c *chatView) layoutOverlays(gtx layout.Context) {
 	c.layoutPins(gtx)
 	c.layoutClips(gtx)
 	c.layoutLiveHover(gtx)
+	c.layoutFeedPopout(gtx)
+	c.layoutFeedAbout(gtx)
 	c.layoutTextViewer(gtx)
 	c.preloadPicker(gtx)
 	// What the popped-out call opened shows in its window.

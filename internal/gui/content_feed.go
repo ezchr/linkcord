@@ -98,6 +98,18 @@ type feedEntry struct {
 	ExpiresAt    string            `json:"expires_at,omitempty"`
 	Traits       []feedTrait       `json:"traits,omitempty"`
 	Extra        feedExtra         `json:"extra"`
+	// raw is the entry as Discord sent it, which a reply to it carries
+	// back, as Discord's client does.
+	raw json.RawMessage
+}
+
+func (e *feedEntry) UnmarshalJSON(b []byte) error {
+	type plain feedEntry
+	if err := json.Unmarshal(b, (*plain)(e)); err != nil {
+		return err
+	}
+	e.raw = append(json.RawMessage(nil), b...)
+	return nil
 }
 
 type feedTrait struct {
@@ -352,9 +364,22 @@ func (c *chatView) toggleFeedHidden() {
 	c.feed.next = time.Time{}
 }
 
+// feedIdleMax is how long the user may be away before the feed is no longer
+// asked for, as Discord's ContentInventoryManager.
+const feedIdleMax = 15 * time.Minute
+
+// wakeFeedAt redraws the window at t, when the feed may be asked again, as
+// Discord's client sets a timer for it.
+func (c *chatView) wakeFeedAt(t time.Time) {
+	if d := time.Until(t); d > 0 {
+		time.AfterFunc(d+50*time.Millisecond, c.u.win.Invalidate)
+	}
+}
+
 // tickFeed asks for the feed when Discord's client would: once, then when
 // the last answer says, while the window has the focus, not while the
-// cards are hidden, and with growing waits after it failed.
+// cards are hidden, not after the user has been away 15 minutes, and with
+// growing waits after it failed.
 func (c *chatView) tickFeed(now time.Time) {
 	f := &c.feed
 	c.loadFeedStore()
@@ -377,11 +402,17 @@ func (c *chatView) tickFeed(now time.Time) {
 				}
 				f.staleAt = time.Now().Add(wait)
 				f.next = time.Time{}
+				c.wakeFeedAt(f.staleAt)
 				c.u.win.Invalidate()
 			})
 		})
 	}
 	if f.fetching || now.Before(f.next) || !c.u.focused {
+		return
+	}
+	// As Discord's: not once the user has been away over a quarter of an
+	// hour; the window redraws when they are back.
+	if c.idle && now.Sub(c.idleSince) > feedIdleMax {
 		return
 	}
 	if f.store.Hidden && f.feed != nil {
@@ -422,6 +453,7 @@ func (c *chatView) tickFeed(now time.Time) {
 					f.feed, f.fails = nil, 0
 					f.next = now.Add(15 * time.Minute)
 				}
+				c.wakeFeedAt(f.next)
 				return
 			}
 			f.feed, f.fails, f.staleAt = &feed, 0, time.Time{}
@@ -430,6 +462,9 @@ func (c *chatView) tickFeed(now time.Time) {
 				f.expires = now.Add(time.Duration(*feed.WaitMs) * time.Millisecond)
 			}
 			f.next = f.expires
+			if feed.RefreshStaleAfterMs == nil {
+				c.wakeFeedAt(f.next)
+			}
 			c.u.win.Invalidate()
 		})
 	}()
@@ -609,7 +644,7 @@ func demoFeed(c *chatView) *contentFeed {
 		Traits: []feedTrait{{Type: traitAggregateRange, Range: rangeWeek}, {Type: traitDuration, DurationSeconds: 14 * 3600}},
 		Extra:  feedExtra{GameName: "Minecraft"}}, 5*time.Hour)
 	add(feedEntry{AuthorID: byName["elena"], ContentType: feedPlayedGame,
-		Traits: []feedTrait{{Type: traitFirstTime, FirstTime: true}},
+		Traits: []feedTrait{{Type: traitStreakDays, StreakCountDays: 4}, {Type: traitMarathon, Marathon: true}, {Type: traitDuration, DurationSeconds: 5 * 3600}},
 		Extra:  feedExtra{GameName: "ROBLOX", ApplicationID: 363445589247131668}}, 3*time.Hour)
 	return &feed
 }

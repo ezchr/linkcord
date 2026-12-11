@@ -286,7 +286,7 @@ func (c *chatView) updateComposer(gtx layout.Context) {
 			continue
 		}
 		switch {
-		case cs.emoji == nil:
+		case cs.emoji == nil || cs.emoji.onPick != nil:
 			cs.emoji = newEmojiPicker()
 			cs.emoji.tab = tab
 			cs.mentionOn = false
@@ -745,13 +745,13 @@ func (c *chatView) layoutComposer(gtx layout.Context) layout.Dimensions {
 										return iconButton(gtx, &cs.silentBtn, ic, col, colorHeader)
 									}),
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return pickerButton(gtx, &cs.gifBtn, cs.emoji != nil && cs.emoji.tab == tabGIFs, c.gifGlyph)
+										return pickerButton(gtx, &cs.gifBtn, cs.emoji != nil && cs.emoji.onPick == nil && cs.emoji.tab == tabGIFs, c.gifGlyph)
 									}),
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return pickerButton(gtx, &cs.stickerBtn, cs.emoji != nil && cs.emoji.tab == tabStickers, stickerGlyph)
+										return pickerButton(gtx, &cs.stickerBtn, cs.emoji != nil && cs.emoji.onPick == nil && cs.emoji.tab == tabStickers, stickerGlyph)
 									}),
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return pickerButton(gtx, &cs.emojiBtn, cs.emoji != nil && cs.emoji.tab == tabEmoji, emojiGlyph)
+										return pickerButton(gtx, &cs.emojiBtn, cs.emoji != nil && cs.emoji.onPick == nil && cs.emoji.tab == tabEmoji, emojiGlyph)
 									}),
 									// The apps, as Discord's last button: its App Launcher.
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1237,7 +1237,7 @@ func (c *chatView) layoutComposerPopups(gtx layout.Context) {
 		pgtx.Constraints = layout.Constraints{Max: image.Pt(w, bottom-gtx.Dp(60))}
 		drawAbove(gtx, pgtx, image.Pt(cs.paneX+gtx.Dp(16), bottom-gtx.Dp(8)), &cs.mentionList, c.layoutMentions)
 	}
-	if cs.emoji != nil {
+	if cs.emoji != nil && cs.emoji.onPick == nil {
 		// Clicking anywhere else closes the picker.
 		if cs.emojiBackdrop.Clicked(gtx) {
 			cs.emoji = nil
