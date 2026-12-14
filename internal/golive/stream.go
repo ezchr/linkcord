@@ -1311,6 +1311,7 @@ func (s *Stream) Stop() {
 
 // teardown tells Discord the stream ended and closes its connections.
 func (s *Stream) teardown() {
+	defer releaseNativeLater()
 	select {
 	case <-s.done:
 		return

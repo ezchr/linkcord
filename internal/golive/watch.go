@@ -1673,6 +1673,7 @@ func (w *Watch) Stop() {
 func (w *Watch) Main() Main { return w.p.Main }
 
 func (w *Watch) teardown() {
+	defer releaseNativeLater()
 	for _, rm := range w.rm {
 		rm()
 	}
