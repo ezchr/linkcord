@@ -58,9 +58,6 @@ type imageEntry struct {
 	// frames and delays are the frames of a GIF or APNG and how long each
 	// shows; cycle is how long they all take.
 	frames []paint.ImageOp
-	// kept are the pictures of op and frames, kept on the graphics card
-	// rather than in memory, released with the entry.
-	kept   []*paint.KeptImage
 	delays []time.Duration
 	cycle  time.Duration
 	// shownAt is when an animation was last laid out: one off screen for
@@ -263,7 +260,7 @@ func (im *images) get(url string, size int) *paint.ImageOp {
 	im.mu.Lock()
 	defer im.mu.Unlock()
 	e, ok := im.entries[key]
-	if ok && (e.state == imageFailed && time.Since(e.failedAt) > imageRetryAfter || e.lost()) {
+	if ok && e.state == imageFailed && time.Since(e.failedAt) > imageRetryAfter {
 		im.dropLocked(key, e)
 		ok = false
 	}
@@ -389,7 +386,7 @@ func (im *images) load(key, url string, size int, e *imageEntry) {
 		e.failedAt = time.Now()
 	case len(frames) > 1:
 		for _, f := range frames {
-			e.frames = append(e.frames, e.keep(f))
+			e.frames = append(e.frames, paint.NewImageOp(f))
 			e.bytes += imageBytes(f)
 		}
 		e.delays = delays
@@ -399,7 +396,7 @@ func (im *images) load(key, url string, size int, e *imageEntry) {
 		e.op = e.frames[0]
 		e.state = imageReady
 	default:
-		e.op = e.keep(img)
+		e.op = paint.NewImageOp(img)
 		e.bytes = imageBytes(img)
 		e.state = imageReady
 	}

@@ -3,7 +3,6 @@ package gui
 import (
 	"image"
 
-	"gioui.org/op/paint"
 	"net/url"
 	"strings"
 )
@@ -70,9 +69,6 @@ func imagePool(raw string) imagePoolID {
 
 // dropLocked removes the entry at key from the cache and its pool's totals.
 func (im *images) dropLocked(key string, e *imageEntry) {
-	for _, k := range e.kept {
-		k.Release()
-	}
 	im.cacheBytes[e.pool] -= e.bytes
 	im.cacheCount[e.pool]--
 	delete(im.entries, key)
@@ -117,26 +113,6 @@ func (im *images) trimPoolLocked(pool imagePoolID, protect *imageEntry) {
 		}
 		im.dropLocked(oldestKey, oldest)
 	}
-}
-
-// keep is the ImageOp of img, uploaded to the graphics card once and kept
-// there, its pixels then let go (see paint.KeptImage): a picture is in
-// memory once rather than in both.
-func (e *imageEntry) keep(img image.Image) paint.ImageOp {
-	k := paint.NewKeptImage(toRGBA(img))
-	e.kept = append(e.kept, k)
-	return paint.NewKeptImageOp(k)
-}
-
-// lost reports whether a window could not draw one of the entry's
-// pictures, its pixels gone: it is loaded again.
-func (e *imageEntry) lost() bool {
-	for _, k := range e.kept {
-		if k.Lost() {
-			return true
-		}
-	}
-	return false
 }
 
 // dropAll lets go of every picture loaded, as when the window is in the
