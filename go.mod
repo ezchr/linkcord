@@ -92,3 +92,5 @@ replace gioui.org/x => ./third_party/giox
 replace github.com/thomas-vilte/dave-go => ./third_party/davego
 
 replace github.com/ayn2op/arikawa/v3 => ./third_party/arikawa
+
+replace github.com/go-text/typesetting => ./third_party/typesetting

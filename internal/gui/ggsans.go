@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"gioui.org/font"
-	"gioui.org/font/opentype"
 	woff2 "github.com/tdewolff/font"
 )
 
@@ -55,16 +54,16 @@ func loadGGSans() []font.FontFace {
 	var faces []font.FontFace
 	missing := false
 	for _, f := range ggSansFaces {
-		data, err := os.ReadFile(ggSansPath(f.hash))
-		if err != nil {
+		parsed, err := parseFontFile(ggSansPath(f.hash), true, false)
+		if os.IsNotExist(err) {
 			missing = true
 			continue
 		}
-		face, err := opentype.ParseFirst(data)
 		if err != nil {
 			slog.Warn("failed to parse gg sans", "file", f.hash, "err", err)
 			continue
 		}
+		face := parsed[0]
 		// The weight and style as Discord's app gives them, whatever the
 		// file says.
 		face.Font = font.Font{Typeface: ggSansName, Weight: f.weight}
