@@ -9,14 +9,14 @@ import (
 
 type Guild struct {
 	mut    sync.RWMutex
-	guilds map[discord.GuildID]discord.Guild
+	guilds map[discord.GuildID]*discord.Guild
 }
 
 var _ store.GuildStore = (*Guild)(nil)
 
 func NewGuild() *Guild {
 	return &Guild{
-		guilds: map[discord.GuildID]discord.Guild{},
+		guilds: map[discord.GuildID]*discord.Guild{},
 	}
 }
 
@@ -24,7 +24,7 @@ func (s *Guild) Reset() error {
 	s.mut.Lock()
 	defer s.mut.Unlock()
 
-	s.guilds = map[discord.GuildID]discord.Guild{}
+	s.guilds = map[discord.GuildID]*discord.Guild{}
 
 	return nil
 }
@@ -35,10 +35,29 @@ func (s *Guild) Guild(id discord.GuildID) (*discord.Guild, error) {
 
 	g, ok := s.guilds[id]
 	if ok {
-		return &g, nil
+		cpy := *g
+		return &cpy, nil
 	}
 
 	return nil, store.ErrNotFound
+}
+
+// GuildView returns the stored guild without copying it. Stored guilds are
+// never changed in place: GuildSet stores a new copy, so the guild returned
+// stays as it was; the caller must not change it.
+func (s *Guild) GuildView(id discord.GuildID) (*discord.Guild, bool) {
+	s.mut.RLock()
+	g, ok := s.guilds[id]
+	s.mut.RUnlock()
+	return g, ok
+}
+
+// GuildExists reports whether the guild is stored, without copying it.
+func (s *Guild) GuildExists(id discord.GuildID) bool {
+	s.mut.RLock()
+	_, ok := s.guilds[id]
+	s.mut.RUnlock()
+	return ok
 }
 
 func (s *Guild) Guilds() ([]discord.Guild, error) {
@@ -51,7 +70,7 @@ func (s *Guild) Guilds() ([]discord.Guild, error) {
 
 	var gs = make([]discord.Guild, 0, len(s.guilds))
 	for _, g := range s.guilds {
-		gs = append(gs, g)
+		gs = append(gs, *g)
 	}
 
 	return gs, nil
@@ -62,7 +81,7 @@ func (s *Guild) GuildSet(guild *discord.Guild, update bool) error {
 
 	s.mut.Lock()
 	if _, ok := s.guilds[guild.ID]; !ok || update {
-		s.guilds[guild.ID] = cpy
+		s.guilds[guild.ID] = &cpy
 	}
 	s.mut.Unlock()
 

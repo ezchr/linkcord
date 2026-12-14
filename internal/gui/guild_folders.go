@@ -96,6 +96,9 @@ func (c *chatView) syncFolders() {
 // guildKnown reports whether the server is in the cache. A server left on
 // another device is not, and has no place on the list.
 func (c *chatView) guildKnown(id discord.GuildID) bool {
+	if v, ok := c.st.Cabinet.GuildStore.(guildViewer); ok {
+		return v.GuildExists(id)
+	}
 	_, err := c.st.Cabinet.Guild(id)
 	return err == nil
 }
@@ -193,8 +196,8 @@ func (c *chatView) layoutGuildEntry(gtx layout.Context, e guildEntry) layout.Dim
 		return c.layoutFolder(gtx, e.folder)
 	}
 	id := e.guild
-	guild, err := c.st.Cabinet.Guild(id)
-	if err != nil {
+	guild, ok := c.guildView(id)
+	if !ok {
 		return layout.Dimensions{Size: c.across(image.Rect(0, 0, gtx.Dp(72), gtx.Dp(56))).Max}
 	}
 	if e.folder != nil {

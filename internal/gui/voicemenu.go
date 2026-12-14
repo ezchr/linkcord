@@ -565,9 +565,31 @@ func (c *chatView) inviteItems() []menuItem {
 
 // inviteChannel is the channel of guildID to invite people to: the one new
 // members are welcomed in, or else the first the user may invite to.
+// It is worked out again when something happens in the server (see apply),
+// or after a second, as the permissions it depends on: the header asks for
+// it each frame, which copied the server and all its channels.
 func (c *chatView) inviteChannel(guildID discord.GuildID) (discord.ChannelID, bool) {
+	if inv, ok := c.inviteChs[guildID]; ok && time.Since(inv.at) < time.Second {
+		return inv.ch, inv.ok
+	}
+	ch, ok := c.inviteChannelNow(guildID)
+	if c.inviteChs == nil {
+		c.inviteChs = make(map[discord.GuildID]cachedInvite)
+	}
+	c.inviteChs[guildID] = cachedInvite{at: time.Now(), ch: ch, ok: ok}
+	return ch, ok
+}
+
+// cachedInvite is the channel to invite people to, worked out at.
+type cachedInvite struct {
+	at time.Time
+	ch discord.ChannelID
+	ok bool
+}
+
+func (c *chatView) inviteChannelNow(guildID discord.GuildID) (discord.ChannelID, bool) {
 	can := func(id discord.ChannelID) bool { return c.myPerms(id).Has(discord.PermissionCreateInstantInvite) }
-	if g, err := c.st.Cabinet.Guild(guildID); err == nil && g.SystemChannelID.IsValid() && can(g.SystemChannelID) {
+	if g, ok := c.guildView(guildID); ok && g.SystemChannelID.IsValid() && can(g.SystemChannelID) {
 		return g.SystemChannelID, true
 	}
 	chs, _ := c.st.Cabinet.Channels(guildID)

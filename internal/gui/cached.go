@@ -14,6 +14,50 @@ import (
 // frame. These read the cache only, and ask the gateway in the background
 // for what is missing; its answer redraws the window.
 
+// guildViewer and channelIDLister are the defaultstore's lookups that copy
+// nothing: Guild copies the whole server and Channels all of its channels,
+// which done for each server and channel drawn, each frame, was gigabytes a
+// minute of garbage.
+type guildViewer interface {
+	GuildView(discord.GuildID) (*discord.Guild, bool)
+	GuildExists(discord.GuildID) bool
+}
+
+type channelIDLister interface {
+	AppendChannelIDs([]discord.ChannelID, discord.GuildID) ([]discord.ChannelID, bool)
+}
+
+// guildView is a server from the cache, shared with it: it must not be
+// changed. The store never changes a stored server in place, so it stays
+// as it was when looked up.
+func (c *chatView) guildView(id discord.GuildID) (*discord.Guild, bool) {
+	if v, ok := c.st.Cabinet.GuildStore.(guildViewer); ok {
+		return v.GuildView(id)
+	}
+	g, err := c.st.Cabinet.Guild(id)
+	return g, err == nil
+}
+
+// guildChannelIDs are the IDs of a server's channels in the cache, in
+// c.chIDBuf, which the next call reuses.
+func (c *chatView) guildChannelIDs(guildID discord.GuildID) ([]discord.ChannelID, bool) {
+	if l, ok := c.st.Cabinet.ChannelStore.(channelIDLister); ok {
+		ids, ok := l.AppendChannelIDs(c.chIDBuf[:0], guildID)
+		c.chIDBuf = ids
+		return ids, ok
+	}
+	chs, err := c.st.Cabinet.Channels(guildID)
+	if err != nil {
+		return nil, false
+	}
+	ids := c.chIDBuf[:0]
+	for i := range chs {
+		ids = append(ids, chs[i].ID)
+	}
+	c.chIDBuf = ids
+	return ids, true
+}
+
 // memberColor is the color of a member's name, from the cache.
 func (c *chatView) memberColor(guildID discord.GuildID, userID discord.UserID) (discord.Color, bool) {
 	if c.u.app.NoRoleColors {
@@ -65,8 +109,8 @@ func (c *chatView) permsNow(chID discord.ChannelID) (discord.Permissions, bool) 
 	if err != nil || !ch.GuildID.IsValid() {
 		return 0, false
 	}
-	g, err := c.st.Cabinet.Guild(ch.GuildID)
-	if err != nil {
+	g, ok := c.guildView(ch.GuildID)
+	if !ok {
 		return 0, false
 	}
 	me := c.me.ID
@@ -201,13 +245,13 @@ func (c *chatView) guildMentions(guildID discord.GuildID) int {
 }
 
 func (c *chatView) guildUnreadNow(guildID discord.GuildID) ningen.UnreadIndication {
-	chs, err := c.st.Cabinet.Channels(guildID)
-	if err != nil {
+	ids, ok := c.guildChannelIDs(guildID)
+	if !ok {
 		return ningen.ChannelRead
 	}
 	ind := ningen.ChannelRead
-	for _, ch := range chs {
-		s := c.channelUnread(ch.ID)
+	for _, id := range ids {
+		s := c.channelUnread(id)
 		if s == ningen.ChannelMentioned {
 			return s
 		}
@@ -221,13 +265,13 @@ func (c *chatView) guildUnreadNow(guildID discord.GuildID) ningen.UnreadIndicati
 }
 
 func (c *chatView) guildMentionsNow(guildID discord.GuildID) int {
-	chs, err := c.st.Cabinet.Channels(guildID)
-	if err != nil {
+	ids, ok := c.guildChannelIDs(guildID)
+	if !ok {
 		return 0
 	}
 	n := 0
-	for _, ch := range chs {
-		if rs := c.st.ReadState.ReadState(ch.ID); rs != nil && rs.MentionCount > 0 && c.can(ch.ID, discord.PermissionViewChannel) {
+	for _, id := range ids {
+		if rs := c.st.ReadState.ReadState(id); rs != nil && rs.MentionCount > 0 && c.can(id, discord.PermissionViewChannel) {
 			n += rs.MentionCount
 		}
 	}

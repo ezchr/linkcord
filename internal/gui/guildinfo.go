@@ -193,8 +193,8 @@ func (c *chatView) openGuildInfo(id discord.ChannelID) {
 // boosts, at the top of a server's channels.
 func (c *chatView) layoutGuildInfoRow(gtx layout.Context, r channelRow) layout.Dimensions {
 	th := c.u.th
-	guild, err := c.st.Cabinet.Guild(c.selGuild)
-	if err != nil {
+	guild, ok := c.guildView(c.selGuild)
+	if !ok {
 		return layout.Dimensions{}
 	}
 	cl := c.click(discord.Snowflake(r.ch.ID))
