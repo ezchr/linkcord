@@ -1747,12 +1747,18 @@ func (w *Watch) decrypt(au, out []byte) (int, error) {
 // this one. 0 while pictures decrypt, or before any video.
 func (w *Watch) Undecryptable() time.Duration {
 	first := w.firstPacket.Load()
-	if first == 0 || w.paused.Load() || w.Stalled() > 2*time.Second {
+	// Not shown, the video was asked to stop: none coming is not a lock.
+	if first == 0 || w.paused.Load() || !w.viewShown() || w.Stalled() > 2*time.Second {
 		return 0
 	}
-	since := first
-	if last := w.lastDecrypted.Load(); last > since {
-		since = last
+	last := w.lastDecrypted.Load()
+	// Nothing came since the last picture that decrypted.
+	if last != 0 && w.lastPacket.Load() <= last {
+		return 0
 	}
+	since := max(first, last, w.shownAgain.Load())
 	return time.Since(time.Unix(0, since))
 }
+
+// NeverDecrypted reports whether no picture of the stream decrypted yet.
+func (w *Watch) NeverDecrypted() bool { return w.lastDecrypted.Load() == 0 }

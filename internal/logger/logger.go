@@ -46,7 +46,12 @@ func Load(path string, level slog.Level) (io.Closer, error) {
 	}
 
 	opts := &slog.HandlerOptions{Level: level}
-	handler := slog.NewTextHandler(file, opts)
+	var handler slog.Handler = slog.NewTextHandler(file, opts)
+	var closer io.Closer = file
+	if sf := openStreamLog(filepath.Join(filepath.Dir(path), streamFileName)); sf != nil {
+		handler = &teeHandler{main: handler, streams: slog.NewTextHandler(sf, &slog.HandlerOptions{Level: slog.LevelInfo})}
+		closer = multiCloser{file, sf}
+	}
 	slog.SetDefault(slog.New(handler))
-	return file, nil
+	return closer, nil
 }

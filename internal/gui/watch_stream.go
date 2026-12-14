@@ -563,8 +563,14 @@ func (c *chatView) watchStall(w *golive.Watch, vs discord.VoiceState) {
 		}
 		stalled := w.Stalled()
 		// Video that comes but never decrypts has no keys: joining again
-		// asks for them anew.
-		if locked := w.Undecryptable(); locked >= 10*time.Second {
+		// asks for them anew. On joining, when no picture decrypted at all,
+		// the keys were never sent to this viewer and waiting brings none
+		// (they came at once on joining again), so 4 seconds, not 10.
+		limit := 10 * time.Second
+		if w.NeverDecrypted() {
+			limit = 4 * time.Second
+		}
+		if locked := w.Undecryptable(); locked >= limit {
 			slog.Warn("the stream cannot be decrypted; watching it again", "streamer", vs.UserID, "for", locked)
 			c.u.post(func() {
 				if s := c.watched(vs.UserID); s != nil && s.w == w {
