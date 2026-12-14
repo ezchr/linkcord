@@ -15,7 +15,8 @@ import (
 // profile when its memory passes memoryHigh. High use is seldom there when
 // looked for, so what did it is kept for afterwards. It also logs, now and
 // then, where its memory is: Go's heap or outside it (video decoders, the
-// graphics driver). It is skipped while a profile is taken on purpose.
+// graphics driver). A file heap-now put beside the log has it record the
+// heap at once. It is skipped while a profile is taken on purpose.
 //
 // The CPU limit is in cores, not a share of all of them: on a computer of
 // 16 threads, a fifth of them is three cores, which Linkcord never reached
@@ -46,6 +47,15 @@ func watchCPU() {
 		}
 		cores := (now - last).Seconds() / time.Since(lastAt).Seconds()
 		last, lastAt = now, time.Now()
+
+		// A file named heap-now beside the log asks for the heap now: what
+		// it holds while a stream runs is not seen otherwise.
+		dir := filepath.Dir(logPath())
+		if os.Remove(filepath.Join(dir, "heap-now")) == nil {
+			path := filepath.Join(dir, "heap-"+time.Now().Format("150405")+".pprof")
+			writeHeapProfile(path)
+			logMemory("heap recorded on request", cores, "path", path)
+		}
 
 		if private, _, ok := processMemory(); ok && private >= memoryHigh && !memDone {
 			memDone = true
