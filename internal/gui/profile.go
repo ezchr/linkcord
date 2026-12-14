@@ -39,7 +39,9 @@ var (
 
 // profileData is what the profile endpoint returns that the card shows.
 type profileData struct {
-	User struct {
+	// usedAt is when the profile was last opened (see trimProfiles).
+	usedAt time.Time
+	User   struct {
 		discord.User
 		PrimaryGuild *struct {
 			GuildID discord.GuildID `json:"identity_guild_id"`
@@ -253,6 +255,7 @@ func (c *chatView) openProfile(user discord.User, guildID discord.GuildID) {
 		return
 	}
 	if data, ok := c.profiles[key]; ok {
+		data.usedAt = time.Now()
 		p.data, p.loading = data, false
 		return
 	}
@@ -273,7 +276,9 @@ func (c *chatView) openProfile(user discord.User, guildID discord.GuildID) {
 				slog.Warn("failed to load profile", "err", err, "user_id", user.ID)
 				return
 			}
+			data.usedAt = time.Now()
 			c.profiles[key] = data
+			c.trimProfiles()
 			p.data = data
 			noteProfileExtras(data)
 		})
@@ -333,6 +338,33 @@ func (c *chatView) demoProfile(user discord.User) *profileData {
 	}
 	d.MutualFriendsCount = len(d.MutualFriends)
 	return d
+}
+
+// profileCacheMax is how many profiles opened stay in memory, the user's own
+// besides: one opened again after it was let go is asked for again. Kept
+// for the whole session, every card opened in an evening stayed.
+const profileCacheMax = 16
+
+// trimProfiles lets go of the profiles opened longest ago past
+// profileCacheMax.
+func (c *chatView) trimProfiles() {
+	for len(c.profiles) > profileCacheMax {
+		var oldest profileKey
+		var at time.Time
+		found := false
+		for k, d := range c.profiles {
+			if k.user == c.me.ID {
+				continue
+			}
+			if !found || d.usedAt.Before(at) {
+				oldest, at, found = k, d.usedAt, true
+			}
+		}
+		if !found {
+			return
+		}
+		delete(c.profiles, oldest)
+	}
 }
 
 type profileKey struct {

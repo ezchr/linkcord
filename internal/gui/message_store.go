@@ -28,8 +28,8 @@ import (
 // 197 MB after 2000 channels went through a store of 300).
 const (
 	storeMessagesPerChannel = 100
-	storeMessagesBackground = 50
-	storeChannels           = 300
+	storeMessagesBackground = 100
+	storeChannels           = 50
 	storeOpenedChannels     = 20
 )
 

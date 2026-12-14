@@ -27,7 +27,7 @@ import (
 // the subscription is sent again; members the chat needs are asked for again
 // with MemberState.RequestMember, as for any member not known.
 const (
-	memberIdleAfter = 30 * time.Minute
+	memberIdleAfter = 10 * time.Minute
 	// keepRecentGuilds servers viewed last keep their members however long
 	// ago, so going back to them shows names and colors at once.
 	keepRecentGuilds = 5
