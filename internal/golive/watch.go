@@ -1654,6 +1654,9 @@ func (w *Watch) end(err error) {
 		close(w.done)
 		w.log.Info("watching ended", "err", err)
 		w.teardown()
+		// The minutes kept for clips go too: a clip is saved only of a
+		// stream still watched, and they stayed held after it ended.
+		w.SetClipLength(0)
 		if w.p.OnEnd != nil {
 			w.p.OnEnd(err)
 		}
