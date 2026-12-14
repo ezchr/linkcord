@@ -65,10 +65,14 @@ func rgb(c uint32) color.NRGBA {
 
 // colorEmoji is Noto Color Emoji, whose emoji are pictures, which the text
 // shaper draws in color, unlike the vector color glyphs of Segoe UI Emoji.
-// It is under the SIL Open Font License; see fonts/OFL.txt.
+// It is under the SIL Open Font License; see fonts/OFL.txt. The file kept
+// has its space already narrowed by narrowSpace (TestEmojiFontNarrowed):
+// embedded as a string it stays in the read-only part of the executable,
+// shared with the file, where a []byte was 10 MB of private memory, and
+// narrowing it at start copied another 10 MB.
 //
 //go:embed fonts/NotoColorEmoji.ttf
-var colorEmoji []byte
+var colorEmoji string
 
 // Selected Windows fonts cover common scripts, symbols, and mathematical
 // alphabets without loading the full system font catalog. Noto supplies emoji.

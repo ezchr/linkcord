@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"unsafe"
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
@@ -166,7 +167,7 @@ func newShaper(name string) *text.Shaper {
 
 // emojiFaces are the faces of the bundled emoji font, parsed once.
 var emojiFaces = sync.OnceValues(func() ([]font.FontFace, error) {
-	faces, err := opentype.ParseCollection(narrowSpace(colorEmoji))
+	faces, err := opentype.ParseCollection(unsafe.Slice(unsafe.StringData(colorEmoji), len(colorEmoji)))
 	return slices.Clip(faces), err
 })
 

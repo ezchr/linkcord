@@ -22,7 +22,7 @@ func TestFontMemory(t *testing.T) {
 			var data []byte
 			var err error
 			if name == "Noto Color Emoji" {
-				data = narrowSpace(colorEmoji)
+				data = []byte(colorEmoji)
 			} else {
 				data, err = os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", name))
 				if err != nil {
@@ -48,5 +48,13 @@ func TestFontMemory(t *testing.T) {
 			}
 			runtime.KeepAlive(faces)
 		})
+	}
+}
+
+// TestEmojiFontNarrowed checks the emoji font kept in the repository is
+// already narrowed, as it is no longer narrowed at start.
+func TestEmojiFontNarrowed(t *testing.T) {
+	if got := narrowSpace([]byte(colorEmoji)); string(got) != colorEmoji {
+		t.Fatal("fonts/NotoColorEmoji.ttf is not narrowed: write narrowSpace of it over it")
 	}
 }
