@@ -137,7 +137,7 @@ const (
 
 type ui struct {
 	// update is a newer Linkcord found while running.
-	update updateNotice
+	update     updateNotice
 	win        *app.Window
 	th         *material.Theme
 	frameCount uint64
@@ -198,6 +198,8 @@ type ui struct {
 	trayHinted bool
 	// quitting is set to close Linkcord rather than hide it.
 	quitting atomic.Bool
+	// inTray is set while the window is hidden in the notification area.
+	inTray atomic.Bool
 
 	// The connecting screen.
 	connectErr string
@@ -668,8 +670,31 @@ func (u *ui) hideToTray() bool {
 		return false
 	}
 	tray.HideWindow(u.hwnd)
+	u.inTray.Store(true)
+	go u.releaseInTray()
 	return true
 }
+
+// releaseInTray gives back what a window nobody sees holds, a few seconds
+// after it went to the tray if it is still there: the pictures in memory,
+// which load again from disk when it opens, the memory Go keeps free, and
+// the pages Windows counts in the working set, as Yapfast does.
+func (u *ui) releaseInTray() {
+	time.Sleep(trayReleaseAfter)
+	if !u.inTray.Load() {
+		return
+	}
+	if u.images != nil {
+		u.images.dropAll()
+	}
+	debug.FreeOSMemory()
+	trimWorkingSet()
+	slog.Info("memory released in the tray")
+}
+
+// trayReleaseAfter is how long the window is in the tray before its memory
+// is given back, so a quick close and open keeps its pictures.
+const trayReleaseAfter = 3 * time.Second
 
 // showTrayIcon shows Linkcord's icon in the notification area, with hint
 // in a balloon if it is not empty, and reports whether it is there.
@@ -691,6 +716,7 @@ func (u *ui) showTrayIcon(hint string) bool {
 
 // showFromTray shows the window again. It is called from the icon's thread.
 func (u *ui) showFromTray() {
+	u.inTray.Store(false)
 	tray.ShowWindow(u.hwnd)
 	u.win.Invalidate()
 }

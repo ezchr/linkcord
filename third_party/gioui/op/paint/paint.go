@@ -34,6 +34,8 @@ type ImageOp struct {
 	src     *image.RGBA
 	// shared, if set, is drawn in place of src (Linkcord).
 	shared SharedImage
+	// kept, if set, is drawn in place of src: see KeptImage (Linkcord).
+	kept *KeptImage
 
 	// handle is a key to uniquely identify this ImageOp
 	// in a map of cached textures.
@@ -122,6 +124,9 @@ func NewSharedImageOp(src SharedImage) ImageOp {
 }
 
 func (i ImageOp) Size() image.Point {
+	if i.kept != nil {
+		return i.kept.size
+	}
 	if i.shared != nil {
 		return i.shared.Size()
 	}
@@ -136,6 +141,15 @@ func (i ImageOp) Add(o *op.Ops) {
 		ColorOp{
 			Color: i.color,
 		}.Add(o)
+		return
+	}
+	if i.kept != nil {
+		if i.kept.size.X <= 0 || i.kept.size.Y <= 0 {
+			return
+		}
+		data := ops.Write2(&o.Internal, ops.TypeImageLen, i.kept, i.handle)
+		data[0] = byte(ops.TypeImage)
+		data[1] = byte(i.Filter)
 		return
 	}
 	if i.shared != nil {

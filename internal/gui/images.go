@@ -9,7 +9,6 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
-	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
@@ -59,6 +58,9 @@ type imageEntry struct {
 	// frames and delays are the frames of a GIF or APNG and how long each
 	// shows; cycle is how long they all take.
 	frames []paint.ImageOp
+	// kept are the pictures of op and frames, kept on the graphics card
+	// rather than in memory, released with the entry.
+	kept   []*paint.KeptImage
 	delays []time.Duration
 	cycle  time.Duration
 	// shownAt is when an animation was last laid out: one off screen for
@@ -261,7 +263,7 @@ func (im *images) get(url string, size int) *paint.ImageOp {
 	im.mu.Lock()
 	defer im.mu.Unlock()
 	e, ok := im.entries[key]
-	if ok && e.state == imageFailed && time.Since(e.failedAt) > imageRetryAfter {
+	if ok && (e.state == imageFailed && time.Since(e.failedAt) > imageRetryAfter || e.lost()) {
 		im.dropLocked(key, e)
 		ok = false
 	}
@@ -387,7 +389,7 @@ func (im *images) load(key, url string, size int, e *imageEntry) {
 		e.failedAt = time.Now()
 	case len(frames) > 1:
 		for _, f := range frames {
-			e.frames = append(e.frames, paint.NewImageOp(f))
+			e.frames = append(e.frames, e.keep(f))
 			e.bytes += imageBytes(f)
 		}
 		e.delays = delays
@@ -397,7 +399,7 @@ func (im *images) load(key, url string, size int, e *imageEntry) {
 		e.op = e.frames[0]
 		e.state = imageReady
 	default:
-		e.op = paint.NewImageOp(img)
+		e.op = e.keep(img)
 		e.bytes = imageBytes(img)
 		e.state = imageReady
 	}
@@ -668,37 +670,6 @@ func (im *images) path(key string) string {
 	return filepath.Join(im.dir, hex.EncodeToString(sum[:])+".png")
 }
 
-func (im *images) fromDisk(key string) (image.Image, error) {
-	if im.dir == "" || demoKey(key) {
-		return nil, os.ErrNotExist
-	}
-	p := im.path(key)
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	// Its time is the last use, which pruneDiskCache keeps the newest by.
-	now := time.Now()
-	_ = os.Chtimes(p, now, now)
-	return png.Decode(f)
-}
-
-func (im *images) toDisk(key string, img image.Image) {
-	if im.dir == "" || demoKey(key) {
-		return
-	}
-	var buf bytes.Buffer
-	// Fastest compression: a cached picture is written once and read a few
-	// times, and the default level took three times as long for a little
-	// less disk.
-	enc := png.Encoder{CompressionLevel: png.BestSpeed}
-	if err := enc.Encode(&buf, img); err != nil {
-		return
-	}
-	writeFile(im.path(key), buf.Bytes())
-}
-
 // Animations are kept as downloaded and decoded again when loaded. The .gif
 // cache extension stays for compatibility; the contents identify GIF or APNG.
 func (im *images) animPath(key string) string {
@@ -886,7 +857,7 @@ func (im *images) warm(url string, size int) {
 	if _, err := os.Stat(im.animPath(key)); err == nil {
 		return
 	}
-	if _, err := os.Stat(im.path(stillKey(key, url))); err == nil {
+	if _, err := os.Stat(im.stillPath(stillKey(key, url))); err == nil {
 		return
 	}
 	im.warming.Add(1)

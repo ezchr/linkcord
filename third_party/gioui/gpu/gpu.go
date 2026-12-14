@@ -69,7 +69,22 @@ type renderer struct {
 	layerFBOs     fboSet
 	// blank is drawn for a shared image not ready or not drawable.
 	blank driver.Texture
+	// kept are the textures of kept images, until they are released or go
+	// keptIdle without being drawn.
+	kept map[keptKey]*keptTex
+	// keptSwept is when sweepKept last looked for idle textures.
+	keptSwept time.Time
 }
+
+type keptTex struct {
+	tex  driver.Texture
+	used time.Time
+}
+
+// keptIdle is how long a kept texture not drawn stays on the graphics card.
+// Drawn again later, its image is lost (its pixels gone) and its owner loads
+// it again, from its disk cache for Linkcord.
+const keptIdle = time.Minute
 
 type drawOps struct {
 	// tag is the window drawn into, when pictures may show under it
@@ -217,6 +232,8 @@ type imageOpData struct {
 	src *image.RGBA
 	// shared, if set, is drawn in place of src: see paint.SharedImage.
 	shared sharedImage
+	// kept, if set, is drawn in place of src: see paint.KeptImage.
+	kept   keptImage
 	handle any
 	filter byte
 }
@@ -258,6 +275,20 @@ func (d *drawOps) holeFor(state *drawState, t f32.Affine2D, dst f32.Rectangle, s
 	return h.VideoHole(d.tag, [4]float32{float32(r.Min.X), float32(r.Min.Y), float32(r.Max.X), float32(r.Max.Y)}, shown)
 }
 
+// keptImage is paint.KeptImage, which this package does not import.
+type keptImage interface {
+	Size() image.Point
+	Pixels() *image.RGBA
+	Released() bool
+	MarkLost()
+}
+
+// keptKey is a kept image's texture in a renderer, one for each filter.
+type keptKey struct {
+	img    keptImage
+	filter byte
+}
+
 // sharedImage is paint.SharedImage, which this package does not import.
 type sharedImage interface {
 	Size() image.Point
@@ -267,6 +298,9 @@ type sharedImage interface {
 
 // size is the size of the image drawn.
 func (d imageOpData) size() image.Point {
+	if d.kept != nil {
+		return d.kept.Size()
+	}
 	if d.shared != nil {
 		return d.shared.Size()
 	}
@@ -284,6 +318,9 @@ func decodeImageOp(data []byte, refs []any) imageOpData {
 	handle := refs[1]
 	if handle == nil {
 		return imageOpData{}
+	}
+	if k, ok := refs[0].(keptImage); ok {
+		return imageOpData{kept: k, handle: handle, filter: data[1]}
 	}
 	if sh, ok := refs[0].(sharedImage); ok {
 		return imageOpData{shared: sh, handle: handle, filter: data[1]}
@@ -522,6 +559,7 @@ func (g *gpu) frame(target RenderTarget) error {
 	g.ctx.EndRenderPass()
 	g.cleanupTimer.begin()
 	g.cache.frame()
+	g.renderer.sweepKept()
 	g.drawOps.pathCache.frame()
 	g.cleanupTimer.end()
 	if false && g.timers.ready() {
@@ -541,6 +579,9 @@ func (g *gpu) Profile() string {
 }
 
 func (r *renderer) texHandle(cache *textureCache, data imageOpData) driver.Texture {
+	if data.kept != nil {
+		return r.keptTexHandle(data)
+	}
 	key := textureCacheKey{
 		filter: data.filter,
 		handle: data.handle,
@@ -656,6 +697,53 @@ func (r *renderer) sharedTexHandle(tex *texture, data imageOpData) driver.Textur
 	return tex.tex
 }
 
+// keptTexHandle is the texture of a kept image, uploaded once. Without
+// mipmaps: a kept picture is decoded at the size it is drawn at.
+func (r *renderer) keptTexHandle(data imageOpData) driver.Texture {
+	key := keptKey{data.kept, data.filter}
+	now := time.Now()
+	if t, ok := r.kept[key]; ok {
+		t.used = now
+		return t.tex
+	}
+	src := data.kept.Pixels()
+	if src == nil {
+		data.kept.MarkLost()
+		return r.blankTexture()
+	}
+	minF, magF := driver.FilterLinear, driver.FilterLinear
+	if data.filter == filterNearest {
+		minF, magF = driver.FilterNearest, driver.FilterNearest
+	}
+	sz := src.Bounds().Size()
+	t, err := r.ctx.NewTexture(driver.TextureFormatSRGBA, sz.X, sz.Y, minF, magF, driver.BufferBindingTexture)
+	if err != nil {
+		panic(err)
+	}
+	driver.UploadImage(t, image.Pt(0, 0), src)
+	if r.kept == nil {
+		r.kept = make(map[keptKey]*keptTex)
+	}
+	r.kept[key] = &keptTex{tex: t, used: now}
+	return t
+}
+
+// sweepKept frees the textures of the kept images released, and every few
+// seconds those not drawn for keptIdle.
+func (r *renderer) sweepKept() {
+	now := time.Now()
+	idle := now.Sub(r.keptSwept) > 5*time.Second
+	if idle {
+		r.keptSwept = now
+	}
+	for k, t := range r.kept {
+		if k.img.Released() || idle && now.Sub(t.used) > keptIdle {
+			t.tex.Release()
+			delete(r.kept, k)
+		}
+	}
+}
+
 // blankTexture is a transparent texture of one pixel.
 func (r *renderer) blankTexture() driver.Texture {
 	if r.blank == nil {
@@ -698,6 +786,10 @@ func (r *renderer) release() {
 		r.blank.Release()
 		r.blank = nil
 	}
+	for _, t := range r.kept {
+		t.tex.Release()
+	}
+	r.kept = nil
 }
 
 func newBlitter(ctx driver.Device) *blitter {
