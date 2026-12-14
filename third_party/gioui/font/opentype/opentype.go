@@ -28,9 +28,20 @@ type Face struct {
 	font giofont.Font
 }
 
+// source lets the loader slice the font's tables from src rather than copy
+// them: src must stay unchanged while the faces parsed from it are used.
+type source struct {
+	*bytes.Reader
+	src []byte
+}
+
+func newSource(src []byte) source { return source{bytes.NewReader(src), src} }
+
+func (s source) Bytes() []byte { return s.src }
+
 // Parse constructs a Face from source bytes.
 func Parse(src []byte) (Face, error) {
-	ld, err := opentype.NewLoader(bytes.NewReader(src))
+	ld, err := opentype.NewLoader(newSource(src))
 	if err != nil {
 		return Face{}, err
 	}
@@ -51,7 +62,7 @@ func Parse(src []byte) (Face, error) {
 // BUG(whereswaldon): the only Variant that can be detected automatically is
 // "Mono".
 func ParseCollection(src []byte) ([]giofont.FontFace, error) {
-	lds, err := opentype.NewLoaders(bytes.NewReader(src))
+	lds, err := opentype.NewLoaders(newSource(src))
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +88,7 @@ func ParseCollection(src []byte) ([]giofont.FontFace, error) {
 // ParseFirst parses only the first face of a font or collection, sparing
 // the memory of the others, whose glyphs are read whole.
 func ParseFirst(src []byte) (giofont.FontFace, error) {
-	lds, err := opentype.NewLoaders(bytes.NewReader(src))
+	lds, err := opentype.NewLoaders(newSource(src))
 	if err != nil {
 		return giofont.FontFace{}, err
 	}

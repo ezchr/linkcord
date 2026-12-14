@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
@@ -73,14 +74,14 @@ func newShaper(name string) *text.Shaper {
 	if i := slices.IndexFunc(fontChoices, func(f fontChoice) bool { return f.name == name }); i > 0 {
 		chosen = fontChoices[i].files
 	}
+	// Each file is parsed once in the process: a shaper made again takes
+	// the faces parsed before.
 	load := func(file string) {
-		data, err := os.ReadFile(filepath.Join(dir, file))
+		faces, err := parseFontFile(filepath.Join(dir, file), false, true)
 		if err != nil {
-			return
-		}
-		faces, err := opentype.ParseCollection(data)
-		if err != nil {
-			slog.Warn("failed to parse font", "font", file, "err", err)
+			if !os.IsNotExist(err) {
+				slog.Warn("failed to parse font", "font", file, "err", err)
+			}
 			return
 		}
 		collection = append(collection, faces...)
@@ -89,15 +90,11 @@ func newShaper(name string) *text.Shaper {
 	// variants, such as a UI version, of the same letters.
 	loadFirst := func(files []string) {
 		for _, file := range files {
-			data, err := os.ReadFile(filepath.Join(dir, file))
+			faces, err := parseFontFile(filepath.Join(dir, file), true, true)
 			if err != nil {
 				continue
 			}
-			face, err := opentype.ParseFirst(data)
-			if err != nil {
-				continue
-			}
-			collection = append(collection, face)
+			collection = append(collection, faces...)
 			return
 		}
 	}
@@ -109,7 +106,7 @@ func newShaper(name string) *text.Shaper {
 		collection = append(collection, loadGGSans()...)
 	}
 	collection = append(collection, gofont.Collection()...)
-	if faces, err := opentype.ParseCollection(narrowSpace(colorEmoji)); err == nil {
+	if faces, err := emojiFaces(); err == nil {
 		collection = append(collection, faces...)
 	} else {
 		slog.Warn("failed to parse the emoji font", "err", err)
@@ -145,13 +142,11 @@ func newShaper(name string) *text.Shaper {
 		if needs&needName(id) == 0 {
 			continue
 		}
-		data, err := os.ReadFile(nameFontPath(id))
+		faces, err := parseFontFile(nameFontPath(id), false, false)
 		if err != nil {
-			continue
-		}
-		faces, err := opentype.ParseCollection(data)
-		if err != nil {
-			slog.Warn("failed to parse the font of a name", "font", id, "err", err)
+			if !os.IsNotExist(err) {
+				slog.Warn("failed to parse the font of a name", "font", id, "err", err)
+			}
 			continue
 		}
 		for _, f := range faces {
@@ -168,6 +163,12 @@ func newShaper(name string) *text.Shaper {
 	}
 	return text.NewShaper(text.NoSystemFonts(), text.WithCollection(collection))
 }
+
+// emojiFaces are the faces of the bundled emoji font, parsed once.
+var emojiFaces = sync.OnceValues(func() ([]font.FontFace, error) {
+	faces, err := opentype.ParseCollection(narrowSpace(colorEmoji))
+	return slices.Clip(faces), err
+})
 
 // fontView is the choice of font in the settings.
 type fontView struct {
