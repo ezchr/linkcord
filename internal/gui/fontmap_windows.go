@@ -6,9 +6,12 @@ import (
 	"unsafe"
 )
 
-// mapFontFile maps the file into memory, copy-on-write, for as long as the
+// mapFontFile maps the file into memory, read-only, for as long as the
 // process runs: its pages are read from the file when used and can be
-// dropped by Windows, rather than held in the Go heap.
+// dropped by Windows, rather than held in the Go heap. Copy-on-write counted
+// every mapped font in full as the process's private memory (228 MB outside
+// Go with the CJK fonts); read-only pages are shared file memory. Nothing
+// writes to font data.
 func mapFontFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -23,12 +26,12 @@ func mapFontFile(path string) ([]byte, error) {
 	if size == 0 || int64(int(size)) != size {
 		return os.ReadFile(path)
 	}
-	m, err := syscall.CreateFileMapping(syscall.Handle(f.Fd()), nil, syscall.PAGE_WRITECOPY, 0, 0, nil)
+	m, err := syscall.CreateFileMapping(syscall.Handle(f.Fd()), nil, syscall.PAGE_READONLY, 0, 0, nil)
 	if err != nil {
 		return os.ReadFile(path)
 	}
 	defer syscall.CloseHandle(m)
-	addr, err := syscall.MapViewOfFile(m, syscall.FILE_MAP_COPY, 0, 0, 0)
+	addr, err := syscall.MapViewOfFile(m, syscall.FILE_MAP_READ, 0, 0, 0)
 	if err != nil {
 		return os.ReadFile(path)
 	}
