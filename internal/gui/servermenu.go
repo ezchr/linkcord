@@ -163,11 +163,22 @@ func (c *chatView) guildBannerURL() string {
 	if c.userPanelTop() {
 		return ""
 	}
-	g, err := c.st.Cabinet.Guild(c.selGuild)
-	if err != nil || g.Banner == "" {
+	g, ok := c.guildView(c.selGuild)
+	if !ok || g.Banner == "" {
 		return ""
 	}
-	return g.BannerURLWithType(discord.WebPImage) + "?size=480"
+	// Built once for each banner, not each frame.
+	if b := &c.banner; b.guild != g.ID || b.hash != g.Banner {
+		*b = cachedBanner{guild: g.ID, hash: g.Banner, url: g.BannerURLWithType(discord.WebPImage) + "?size=480"}
+	}
+	return c.banner.url
+}
+
+// cachedBanner is the banner URL of a server with the banner hash.
+type cachedBanner struct {
+	guild discord.GuildID
+	hash  discord.Hash
+	url   string
 }
 
 // bannerShown is how much of the server's banner shows: 1 with its

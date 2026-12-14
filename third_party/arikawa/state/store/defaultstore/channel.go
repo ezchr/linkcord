@@ -90,6 +90,25 @@ func (s *Channel) Channels(guildID discord.GuildID) ([]discord.Channel, error) {
 	return channels, nil
 }
 
+// AppendChannelIDs appends the IDs of the guild's stored channels to dst, in
+// the order Channels gives them, without copying the channels; ok is false
+// when the guild has none stored, as Channels' ErrNotFound.
+func (s *Channel) AppendChannelIDs(dst []discord.ChannelID, guildID discord.GuildID) ([]discord.ChannelID, bool) {
+	s.mut.RLock()
+	defer s.mut.RUnlock()
+
+	chIDs, ok := s.guildChs[guildID]
+	if !ok {
+		return dst, false
+	}
+	for _, chID := range chIDs {
+		if _, ok := s.channels[chID]; ok {
+			dst = append(dst, chID)
+		}
+	}
+	return dst, true
+}
+
 // PrivateChannels returns a list of Direct Message channels randomly ordered.
 func (s *Channel) PrivateChannels() ([]discord.Channel, error) {
 	s.mut.RLock()

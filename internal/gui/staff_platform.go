@@ -121,8 +121,8 @@ func (c *chatView) staffRankOf(guildID discord.GuildID, id discord.UserID) staff
 	if c.u.app.NoStaffTags || !guildID.IsValid() {
 		return staffNone
 	}
-	g, err := c.st.Cabinet.Guild(guildID)
-	if err != nil {
+	g, ok := c.guildView(guildID)
+	if !ok {
 		return staffNone
 	}
 	if g.OwnerID == id {

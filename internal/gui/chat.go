@@ -418,6 +418,12 @@ type chatView struct {
 	// guildBadges are the unread marks of servers, worked out lately; rels
 	// the relationships, read at relsAt.
 	guildBadges map[discord.GuildID]guildBadge
+	// inviteChs are the channels to invite people to of servers, worked out
+	// lately (see inviteChannel); chIDBuf is reused for the IDs of a
+	// server's channels; banner is the banner URL of the server shown.
+	inviteChs map[discord.GuildID]cachedInvite
+	chIDBuf []discord.ChannelID
+	banner  cachedBanner
 	// dmUnread are the conversations with unread messages, worked out
 	// lately.
 	dmUnread cachedDMs
@@ -1467,6 +1473,7 @@ func (c *chatView) apply(ev gateway.Event) {
 	// So are the conversations with unread messages, for one outside them.
 	if g, ok := eventGuild(ev); ok {
 		delete(c.guildBadges, g)
+		delete(c.inviteChs, g)
 	} else if unreadEvent(ev) {
 		c.dmUnread = cachedDMs{}
 	}
@@ -2716,7 +2723,7 @@ func (c *chatView) markUnread(m discord.Message) {
 // megaphone, the rest a hash, locked when private.
 func (c *chatView) textChannelIcon(ch discord.Channel) *svgIcon {
 	locked := privateChannel(ch) || c.hiddenChannel(ch)
-	if g, err := c.st.Cabinet.Guild(ch.GuildID); err == nil && g.RulesChannelID == ch.ID {
+	if g, ok := c.guildView(ch.GuildID); ok && g.RulesChannelID == ch.ID {
 		return dcIconRules
 	}
 	if ch.Type == discord.GuildAnnouncement {
