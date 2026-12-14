@@ -74,9 +74,9 @@ func TestIdleRedrawRate(t *testing.T) {
 func TestOffscreenAnimationFramesDropped(t *testing.T) {
 	op0 := paint.NewImageOp(image.NewRGBA(image.Rect(0, 0, 2, 2)))
 	e := &imageEntry{state: imageReady, op: op0, frames: []paint.ImageOp{op0, op0}, bytes: 32, shownAt: time.Now().Add(-time.Minute)}
-	im := &images{entries: map[string]*imageEntry{"2:x": e}, cacheBytes: 32}
+	im := &images{entries: map[string]*imageEntry{"2:x": e}, cacheBytes: [imagePools]int64{32}, cacheCount: [imagePools]int{1}}
 	im.newFrame()
-	if len(im.entries) != 0 || im.cacheBytes != 0 {
-		t.Fatalf("animation off screen kept its frames: %d entries, %d bytes", len(im.entries), im.cacheBytes)
+	if len(im.entries) != 0 || im.cacheBytes[poolMedia] != 0 || im.cacheCount[poolMedia] != 0 {
+		t.Fatalf("animation off screen kept its frames: %d entries, %d bytes", len(im.entries), im.cacheBytes[poolMedia])
 	}
 }

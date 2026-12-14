@@ -51,6 +51,9 @@ type imageEntry struct {
 	failedAt time.Time
 	bytes    int64
 	used     uint64
+	// pool is the cache the entry counts against: pictures, videos and
+	// GIFs posted in chat, or Discord's own artwork (see imagePool).
+	pool imagePoolID
 	// op is the picture, or the first frame of an animation.
 	op paint.ImageOp
 	// frames and delays are the frames of a GIF or APNG and how long each
@@ -81,8 +84,6 @@ const animFrameMin = time.Second / 60
 const animIdleDrop = 30 * time.Second
 
 const (
-	imageCacheBudget      = 32 << 20
-	imageCacheEntries     = 512
 	imagePendingLoads     = 64
 	animationMaxSide      = 2048
 	animationCanvasBudget = 48 << 20
@@ -122,7 +123,8 @@ type images struct {
 
 	mu           sync.Mutex
 	entries      map[string]*imageEntry
-	cacheBytes   int64
+	cacheBytes   [imagePools]int64
+	cacheCount   [imagePools]int
 	clock        uint64
 	pendingLoads int
 	// shown is the clock when the frame before the current one started:
@@ -260,15 +262,16 @@ func (im *images) get(url string, size int) *paint.ImageOp {
 	defer im.mu.Unlock()
 	e, ok := im.entries[key]
 	if ok && e.state == imageFailed && time.Since(e.failedAt) > imageRetryAfter {
-		delete(im.entries, key)
+		im.dropLocked(key, e)
 		ok = false
 	}
 	if !ok {
 		if im.pendingLoads >= imagePendingLoads {
 			return nil
 		}
-		e = &imageEntry{state: imageLoading}
+		e = &imageEntry{state: imageLoading, pool: imagePool(url)}
 		im.entries[key] = e
+		im.cacheCount[e.pool]++
 		im.pendingLoads++
 		go im.load(key, url, size, e)
 	}
@@ -398,7 +401,7 @@ func (im *images) load(key, url string, size int, e *imageEntry) {
 		e.bytes = imageBytes(img)
 		e.state = imageReady
 	}
-	im.cacheBytes += e.bytes
+	im.cacheBytes[e.pool] += e.bytes
 	im.pendingLoads--
 	im.trimCacheLocked(e)
 	im.mu.Unlock()
@@ -800,8 +803,7 @@ func (im *images) newFrame() {
 	im.animSwept = now
 	for key, e := range im.entries {
 		if e.state == imageReady && len(e.frames) > 1 && !e.shownAt.IsZero() && now.Sub(e.shownAt) > animIdleDrop {
-			im.cacheBytes -= e.bytes
-			delete(im.entries, key)
+			im.dropLocked(key, e)
 		}
 	}
 }

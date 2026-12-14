@@ -1,6 +1,10 @@
 package gui
 
-import "image"
+import (
+	"image"
+	"net/url"
+	"strings"
+)
 
 // ImageOp retains RGBA pixels even when its source used a palette.
 func imageBytes(img image.Image) int64 {
@@ -11,18 +15,89 @@ func imageBytes(img image.Image) int64 {
 	return int64(b.Dx()) * int64(b.Dy()) * 4
 }
 
-// trimCacheLocked releases the least recently used completed entries.
+// imagePoolID names one of the image caches in memory. Pictures, videos and
+// GIFs posted in chat have their own cache, apart from Discord's artwork
+// (emoji, stickers, avatars, server and role icons, badges, banners): a
+// channel scrolled full of big pictures no longer pushes out the emoji and
+// icons on every screen, which would only load again a moment later.
+type imagePoolID uint8
+
+const (
+	poolMedia imagePoolID = iota
+	poolArtwork
+	imagePools
+)
+
+// Budgets of each pool. The artwork is many small pictures; the media fewer,
+// bigger ones.
+var (
+	imagePoolBytes   = [imagePools]int64{poolMedia: 24 << 20, poolArtwork: 16 << 20}
+	imagePoolEntries = [imagePools]int{poolMedia: 256, poolArtwork: 1024}
+)
+
+// artworkPaths are the first parts of the paths of Discord's CDN that hold
+// its artwork rather than what people post.
+var artworkPaths = []string{
+	"emojis", "stickers", "avatars", "embed", "icons", "role-icons",
+	"badge-icons", "guild-tag-badges", "clan-badges", "banners", "splashes",
+	"discovery-splashes", "app-icons", "app-assets", "channel-icons",
+	"avatar-decoration-presets", "assets", "guilds", "team-icons",
+}
+
+// imagePool tells which cache the picture at raw counts against.
+func imagePool(raw string) imagePoolID {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return poolMedia
+	}
+	switch u.Host {
+	case "cdn.discordapp.com", "media.discordapp.net", "discord.com":
+	default:
+		return poolMedia
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	for _, p := range artworkPaths {
+		if first == p {
+			return poolArtwork
+		}
+	}
+	return poolMedia
+}
+
+// dropLocked removes the entry at key from the cache and its pool's totals.
+func (im *images) dropLocked(key string, e *imageEntry) {
+	im.cacheBytes[e.pool] -= e.bytes
+	im.cacheCount[e.pool]--
+	delete(im.entries, key)
+}
+
+// trimCacheLocked releases the least recently used completed entries of the
+// pool of protect (of every pool with nil) while it is over its budget.
 // Loading entries stay registered until their worker completes. The caller
 // keeps the entry it is about to draw, avoiding eviction between lookup and use.
 // What the window shows now is kept even over the budget, as with a big GIF
 // open: released, it would load again at once, and release another shown
 // picture in turn, over and over.
 func (im *images) trimCacheLocked(protect *imageEntry) {
-	for im.cacheBytes > imageCacheBudget || len(im.entries) > imageCacheEntries {
+	if protect != nil {
+		im.trimPoolLocked(protect.pool, protect)
+		return
+	}
+	for p := range imagePools {
+		im.trimPoolLocked(p, nil)
+	}
+}
+
+func (im *images) trimPoolLocked(pool imagePoolID, protect *imageEntry) {
+	for im.cacheBytes[pool] > imagePoolBytes[pool] || im.cacheCount[pool] > imagePoolEntries[pool] {
 		var oldestKey string
 		var oldest *imageEntry
+		overCount := im.cacheCount[pool] > imagePoolEntries[pool]
 		for key, entry := range im.entries {
-			shown := im.shown > 0 && entry.used >= im.shown && len(im.entries) <= imageCacheEntries
+			if entry.pool != pool {
+				continue
+			}
+			shown := im.shown > 0 && entry.used >= im.shown && !overCount
 			if entry == protect || entry.state == imageLoading || shown {
 				continue
 			}
@@ -33,7 +108,6 @@ func (im *images) trimCacheLocked(protect *imageEntry) {
 		if oldest == nil {
 			return
 		}
-		im.cacheBytes -= oldest.bytes
-		delete(im.entries, oldestKey)
+		im.dropLocked(oldestKey, oldest)
 	}
 }

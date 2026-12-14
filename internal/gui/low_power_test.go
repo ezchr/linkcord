@@ -60,7 +60,7 @@ func TestLowPowerDownloadAndDiskCache(t *testing.T) {
 	if entry.state != imageReady || len(entry.frames) != 0 || entry.cycle != 0 {
 		t.Fatal("low-power cache retained an animation")
 	}
-	if entry.bytes != 4*4*4 || im.cacheBytes != entry.bytes || im.pendingLoads != 0 {
+	if entry.bytes != 4*4*4 || im.cacheBytes[entry.pool] != entry.bytes || im.pendingLoads != 0 {
 		t.Fatalf("incorrect retained memory or worker accounting: %+v", entry)
 	}
 }

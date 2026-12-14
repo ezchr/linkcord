@@ -13,13 +13,15 @@ import (
 )
 
 func TestImageCacheEviction(t *testing.T) {
-	const entryBytes = imageCacheBudget / 2
+	budget := imagePoolBytes[poolMedia]
+	entryBytes := budget / 2
 	oldest := &imageEntry{state: imageReady, bytes: entryBytes, used: 1}
 	recent := &imageEntry{state: imageReady, bytes: entryBytes, used: 3}
 	current := &imageEntry{state: imageReady, bytes: entryBytes, used: 4}
 	loading := &imageEntry{state: imageLoading}
 	im := &images{
-		cacheBytes: 3 * entryBytes,
+		cacheBytes: [imagePools]int64{poolMedia: 3 * entryBytes},
+		cacheCount: [imagePools]int{poolMedia: 4},
 		entries: map[string]*imageEntry{
 			"oldest": oldest, "recent": recent, "current": current, "loading": loading,
 		},
@@ -31,8 +33,8 @@ func TestImageCacheEviction(t *testing.T) {
 	if im.entries["recent"] != recent || im.entries["current"] != current || im.entries["loading"] != loading {
 		t.Fatal("recent or in-flight entries were evicted")
 	}
-	if im.cacheBytes != imageCacheBudget {
-		t.Fatalf("cache bytes = %d, want %d", im.cacheBytes, imageCacheBudget)
+	if im.cacheBytes[poolMedia] != budget {
+		t.Fatalf("cache bytes = %d, want %d", im.cacheBytes[poolMedia], budget)
 	}
 }
 
@@ -40,11 +42,12 @@ func TestImageCacheEviction(t *testing.T) {
 // as a GIF opened, holds the cache over its budget: released, they would
 // load again and release one another over and over.
 func TestImageCacheKeepsShown(t *testing.T) {
-	big := &imageEntry{state: imageReady, bytes: imageCacheBudget}
+	big := &imageEntry{state: imageReady, bytes: imagePoolBytes[poolMedia]}
 	avatar := &imageEntry{state: imageReady, bytes: 1 << 10}
 	old := &imageEntry{state: imageReady, bytes: 1 << 10, used: 1}
 	im := &images{
-		cacheBytes: imageCacheBudget + 2<<10,
+		cacheBytes: [imagePools]int64{poolMedia: imagePoolBytes[poolMedia] + 2<<10},
+		cacheCount: [imagePools]int{poolMedia: 3},
 		entries:    map[string]*imageEntry{"big": big, "avatar": avatar, "old": old},
 		clock:      5,
 	}
@@ -62,11 +65,13 @@ func TestImageCacheKeepsShown(t *testing.T) {
 
 func TestImageCacheEntryLimit(t *testing.T) {
 	im := &images{entries: make(map[string]*imageEntry)}
-	for i := range imageCacheEntries + 10 {
+	limit := imagePoolEntries[poolMedia]
+	for i := range limit + 10 {
 		im.entries[fmt.Sprint(i)] = &imageEntry{state: imageFailed, used: uint64(i)}
+		im.cacheCount[poolMedia]++
 	}
 	im.trimCacheLocked(nil)
-	if len(im.entries) != imageCacheEntries {
+	if len(im.entries) != limit {
 		t.Fatalf("retained %d entries", len(im.entries))
 	}
 	for i := range 10 {
@@ -155,5 +160,41 @@ func TestImageKeyIgnoresSignature(t *testing.T) {
 	other := "https://example.com/p.png?hm=1"
 	if unsignedURL(other) != other {
 		t.Fatal("non-Discord address changed")
+	}
+}
+
+// TestImagePoolsApart keeps the emoji and icons when pictures posted in chat
+// fill their own cache.
+func TestImagePoolsApart(t *testing.T) {
+	for raw, want := range map[string]imagePoolID{
+		"https://cdn.discordapp.com/emojis/1.webp?size=48":                  poolArtwork,
+		"https://media.discordapp.net/stickers/2.png":                       poolArtwork,
+		"https://cdn.discordapp.com/avatars/3/abc.png":                      poolArtwork,
+		"https://cdn.discordapp.com/guilds/4/users/5/avatars/abc.png":       poolArtwork,
+		"https://cdn.discordapp.com/icons/6/abc.png":                        poolArtwork,
+		"https://cdn.discordapp.com/attachments/1/2/p.png?hm=cc":            poolMedia,
+		"https://media.discordapp.net/attachments/1/2/p.gif?width=300":      poolMedia,
+		"https://media.discordapp.net/external/abc/https/example.com/a.png": poolMedia,
+		"https://media.tenor.com/x/cat.gif":                                 poolMedia,
+	} {
+		if got := imagePool(raw); got != want {
+			t.Errorf("imagePool(%q) = %d, want %d", raw, got, want)
+		}
+	}
+
+	emoji := &imageEntry{state: imageReady, bytes: 1 << 10, used: 1, pool: poolArtwork}
+	big := &imageEntry{state: imageReady, bytes: imagePoolBytes[poolMedia], used: 2}
+	newer := &imageEntry{state: imageReady, bytes: 1 << 20, used: 3}
+	im := &images{
+		entries:    map[string]*imageEntry{"emoji": emoji, "big": big, "newer": newer},
+		cacheBytes: [imagePools]int64{poolMedia: imagePoolBytes[poolMedia] + 1<<20, poolArtwork: 1 << 10},
+		cacheCount: [imagePools]int{poolMedia: 2, poolArtwork: 1},
+	}
+	im.trimCacheLocked(newer)
+	if im.entries["emoji"] != emoji {
+		t.Fatal("an emoji, older than the pictures, was let go for them")
+	}
+	if _, ok := im.entries["big"]; ok {
+		t.Fatal("the media cache stayed over its budget")
 	}
 }
