@@ -1,13 +1,13 @@
 package gui
 
 import (
-	"image/color"
 	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/gif"
 	"image/png"
 	"io"
@@ -49,8 +49,8 @@ type imageEntry struct {
 	// failedAt is when the load failed: it is tried again after
 	// imageRetryAfter, as a download that timed out may work now.
 	failedAt time.Time
-	bytes int64
-	used  uint64
+	bytes    int64
+	used     uint64
 	// op is the picture, or the first frame of an animation.
 	op paint.ImageOp
 	// frames and delays are the frames of a GIF or APNG and how long each
@@ -137,7 +137,9 @@ type images struct {
 	// scroll doesn't start dozens of decodes competing with the window.
 	decode chan struct{}
 	// redraw is set while a redraw for loaded images is pending.
-	redraw   atomic.Bool
+	redraw atomic.Bool
+	// warming counts the pictures being kept on disk ahead of the picker.
+	warming  atomic.Int32
 	client   *http.Client
 	dir      string
 	lowPower bool
@@ -853,4 +855,54 @@ func pruneDiskCache(dir string, max, keep int64) {
 		}
 	}
 	slog.Info("image cache pruned", "files", removed, "freed_mb", freed>>20, "kept_mb", total>>20)
+}
+
+// warmRoom reports whether another picture can start warming now.
+func (im *images) warmRoom() bool {
+	return im.warming.Load() < imagePendingLoads/4
+}
+
+// warm makes sure the picture at url, scaled to size, is kept on disk,
+// without decoding it into memory: the picker's preload used get, which
+// filled the memory cache with every server's emoji and pushed out the
+// pictures on screen, so those were read and decoded from disk again and
+// again.
+func (im *images) warm(url string, size int) {
+	if url == "" || im.dir == "" {
+		return
+	}
+	key := imageKey(size, url)
+	if demoKey(key) {
+		return
+	}
+	im.mu.Lock()
+	_, inMemory := im.entries[key]
+	im.mu.Unlock()
+	if inMemory {
+		return
+	}
+	if _, err := os.Stat(im.animPath(key)); err == nil {
+		return
+	}
+	if _, err := os.Stat(im.path(stillKey(key, url))); err == nil {
+		return
+	}
+	im.warming.Add(1)
+	go func() {
+		defer im.warming.Add(-1)
+		im.sem <- struct{}{}
+		data, err := im.fetch(url)
+		<-im.sem
+		if err != nil || isGIFVideoURL(url) {
+			return
+		}
+		// An animation is kept as downloaded and decoded when shown.
+		if isGIF(data) || isAPNG(data) {
+			im.animToDisk(key, data)
+			return
+		}
+		if img, err := decodeScaled(data, size); err == nil {
+			im.toDisk(stillKey(key, url), img)
+		}
+	}()
 }

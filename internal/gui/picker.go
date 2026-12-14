@@ -52,12 +52,16 @@ type stickerPage struct {
 
 // guildStickers are the stickers of the servers, fetched once a session.
 type guildStickers struct {
-	byGuild  map[discord.GuildID][]discord.StickerItem
+	byGuild map[discord.GuildID][]discord.StickerItem
 	// preloaded counts the emoji and stickers whose pictures were asked
 	// for ahead of the picker, and preloadDone ends it.
-	preloaded   int
-	preloadDone bool
-	fetching bool
+	preloaded int
+	// preloadURLs is the list preloaded from, made for preloadGuilds
+	// servers with preloadStickers stickers.
+	preloadURLs                    []string
+	preloadGuilds, preloadStickers int
+	preloadDone                    bool
+	fetching                       bool
 }
 
 func (c *chatView) layoutEmojiPicker(gtx layout.Context) layout.Dimensions {
@@ -648,31 +652,41 @@ func (c *chatView) preloadPicker(gtx layout.Context) {
 		return
 	}
 	c.fetchStickers(c.guildOrder)
-	var urls []string
-	emojiPx := gtx.Dp(30)
+	// The list is made again only when what it is made of changed: made
+	// each frame, it allocated a gigabyte in two minutes.
+	stickers := 0
 	for _, gid := range c.guildOrder {
-		emojis, _ := c.st.Cabinet.Emojis(gid)
-		for _, e := range emojis {
-			ext := ".png"
-			if e.Animated {
-				ext = ".gif"
+		stickers += len(sp.byGuild[gid])
+	}
+	if sp.preloadGuilds != len(c.guildOrder) || sp.preloadStickers != stickers || sp.preloadURLs == nil {
+		sp.preloadGuilds, sp.preloadStickers = len(c.guildOrder), stickers
+		sp.preloadURLs = sp.preloadURLs[:0]
+		for _, gid := range c.guildOrder {
+			emojis, _ := c.st.Cabinet.Emojis(gid)
+			for _, e := range emojis {
+				ext := ".png"
+				if e.Animated {
+					ext = ".gif"
+				}
+				sp.preloadURLs = append(sp.preloadURLs, "e"+"https://cdn.discordapp.com/emojis/"+e.ID.String()+ext+"?size=48")
 			}
-			urls = append(urls, "e"+"https://cdn.discordapp.com/emojis/"+e.ID.String()+ext+"?size=48")
-		}
-		for _, s := range sp.byGuild[gid] {
-			if raw := stickerMediaURL(s); raw != "" {
-				urls = append(urls, "s"+raw)
+			for _, s := range sp.byGuild[gid] {
+				if raw := stickerMediaURL(s); raw != "" {
+					sp.preloadURLs = append(sp.preloadURLs, "s"+raw)
+				}
 			}
 		}
 	}
+	urls := sp.preloadURLs
+	emojiPx := gtx.Dp(30)
 	in := gtx.Dp(84) - 2*gtx.Dp(6)
 	const perFrame = 16
-	for n := 0; n < perFrame && sp.preloaded < len(urls) && c.u.images.room(); n++ {
+	for n := 0; n < perFrame && sp.preloaded < len(urls) && c.u.images.warmRoom(); n++ {
 		u := urls[sp.preloaded]
 		if u[0] == 'e' {
-			c.u.images.get(u[1:], emojiPx)
+			c.u.images.warm(u[1:], emojiPx)
 		} else {
-			c.u.images.get(mediaURL("", u[1:], in, in), in)
+			c.u.images.warm(mediaURL("", u[1:], in, in), in)
 		}
 		sp.preloaded++
 	}
