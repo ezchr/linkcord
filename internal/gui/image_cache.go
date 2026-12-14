@@ -16,10 +16,11 @@ func imageBytes(img image.Image) int64 {
 }
 
 // imagePoolID names one of the image caches in memory. Pictures, videos and
-// GIFs posted in chat have their own cache, apart from Discord's artwork
-// (emoji, stickers, avatars, server and role icons, badges, banners): a
-// channel scrolled full of big pictures no longer pushes out the emoji and
-// icons on every screen, which would only load again a moment later.
+// GIFs posted in chat, and people's avatars and banners, have their own
+// cache, apart from Discord's artwork (emoji, stickers, server and role
+// icons, badges): a channel scrolled full of big pictures no longer pushes
+// out the emoji and icons on every screen, which would only load again a
+// moment later.
 type imagePoolID uint8
 
 const (
@@ -36,12 +37,13 @@ var (
 )
 
 // artworkPaths are the first parts of the paths of Discord's CDN that hold
-// its artwork rather than what people post.
+// its artwork rather than what people post. Avatars and banners
+// ("avatars", "banners", "embed/avatars", "guilds/…/users/…") are media.
 var artworkPaths = []string{
-	"emojis", "stickers", "avatars", "embed", "icons", "role-icons",
-	"badge-icons", "guild-tag-badges", "clan-badges", "banners", "splashes",
-	"discovery-splashes", "app-icons", "app-assets", "channel-icons",
-	"avatar-decoration-presets", "assets", "guilds", "team-icons",
+	"emojis", "stickers", "icons", "role-icons", "badge-icons",
+	"guild-tag-badges", "clan-badges", "splashes", "discovery-splashes",
+	"app-icons", "app-assets", "channel-icons", "avatar-decoration-presets",
+	"assets", "team-icons",
 }
 
 // imagePool tells which cache the picture at raw counts against.

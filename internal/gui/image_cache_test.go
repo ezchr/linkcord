@@ -169,8 +169,8 @@ func TestImagePoolsApart(t *testing.T) {
 	for raw, want := range map[string]imagePoolID{
 		"https://cdn.discordapp.com/emojis/1.webp?size=48":                  poolArtwork,
 		"https://media.discordapp.net/stickers/2.png":                       poolArtwork,
-		"https://cdn.discordapp.com/avatars/3/abc.png":                      poolArtwork,
-		"https://cdn.discordapp.com/guilds/4/users/5/avatars/abc.png":       poolArtwork,
+		"https://cdn.discordapp.com/avatars/3/abc.png":                      poolMedia,
+		"https://cdn.discordapp.com/guilds/4/users/5/avatars/abc.png":       poolMedia,
 		"https://cdn.discordapp.com/icons/6/abc.png":                        poolArtwork,
 		"https://cdn.discordapp.com/attachments/1/2/p.png?hm=cc":            poolMedia,
 		"https://media.discordapp.net/attachments/1/2/p.gif?width=300":      poolMedia,
