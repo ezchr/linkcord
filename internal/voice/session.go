@@ -601,8 +601,11 @@ func (s *Session) Join(channelID discord.ChannelID) (err error) {
 	// The channel already joined, its connection not dropped, is not asked
 	// for again: Discord does not answer a join of the channel one is in,
 	// the wait for its answer failed, and the failed join left the call and
-	// the stream watched in it. A connection that died is joined again.
-	if channelID == s.joinedChannel && s.Connected() && !s.dropped.Load() {
+	// the stream watched in it. That happened too a few seconds after
+	// moving between channels, while the new connection did not count as
+	// alive yet, so being in it is enough: a connection that died is got
+	// back by connectionLost and the watchdog, by leaving and joining.
+	if channelID == s.joinedChannel && s.Status().Joined && !s.dropped.Load() {
 		return nil
 	}
 
