@@ -633,6 +633,10 @@ func (s *Session) Alive() bool {
 	return !s.udpManager.Stopped()
 }
 
+// Joining reports whether the connection is being made, after Discord
+// answered the join: Alive is false until it is. (Added by Linkcord.)
+func (s *Session) Joining() bool { return s.joining.Load() }
+
 // SessionID is the main gateway session that the voice connection was
 // joined with, "" before one is. (Added by Linkcord.)
 func (s *Session) SessionID() string {

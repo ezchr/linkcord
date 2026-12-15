@@ -248,7 +248,10 @@ func (s *Session) Connected() bool {
 		return true
 	}
 	session := s.session.Load()
-	return session != nil && session.Alive()
+	// Still connecting after a join counts: joining the channel again then
+	// asked Discord for what it had sent already, no answer came, and the
+	// failed join left the call, and the stream watched with it.
+	return session != nil && (session.Alive() || (session.Joining() && !s.dropped.Load()))
 }
 
 // recoverDelay is how long, once the connection is lost, before it is got
@@ -594,6 +597,14 @@ func (s *Session) Join(channelID discord.ChannelID) (err error) {
 		return nil
 	}
 	defer s.mu.Unlock()
+
+	// The channel already joined, its connection not dropped, is not asked
+	// for again: Discord does not answer a join of the channel one is in,
+	// the wait for its answer failed, and the failed join left the call and
+	// the stream watched in it. A connection that died is joined again.
+	if channelID == s.joinedChannel && s.Connected() && !s.dropped.Load() {
+		return nil
+	}
 
 	s.setStatus(Status{ChannelID: channelID})
 
