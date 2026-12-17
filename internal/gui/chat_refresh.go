@@ -79,6 +79,7 @@ func (c *chatView) refreshCurrentChat() {
 			}
 			c.messages = reconcileChatHistory(c.messages, messages, c.refreshLive, complete)
 			c.messages = c.deleted.merge(id, c.messages, historyStart(c.messages, !complete && !c.noOlder), 0)
+			c.keepForExport()
 			c.refreshLive = nil
 			c.loadErr = ""
 			if complete {

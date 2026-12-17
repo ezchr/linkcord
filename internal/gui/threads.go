@@ -440,6 +440,7 @@ func (c *chatView) threadMenuItems(ch discord.Channel) []menuItem {
 		menuItem{text: "Copy Link", act: func() {
 			c.copyText = fmt.Sprintf("https://discord.com/channels/%s/%s", ch.GuildID, ch.ID)
 		}},
+		menuItem{text: "Export Chat", act: func() { c.exportChat(ch) }},
 		menuItem{text: "Copy Thread ID", lead: menuIcon(iconCopy, colorText), act: func() { c.copyText = ch.ID.String() }},
 	)
 	return items

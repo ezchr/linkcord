@@ -233,7 +233,7 @@ func (c *chatView) channelMenuItems() []menuItem {
 			}},
 			menuItem{text: "Copy Link", act: func() {
 				c.copyText = fmt.Sprintf("https://discord.com/channels/%s/%s", ch.GuildID, ch.ID)
-			}},
+			}}, menuItem{text: "Export Chat", act: func() { c.exportChat(ch) }},
 		)
 	}
 	if voice {

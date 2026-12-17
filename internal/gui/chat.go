@@ -465,6 +465,9 @@ type chatView struct {
 	unreadDMClicks map[discord.ChannelID]*widget.Clickable
 	// copyText is copied to the clipboard on the next frame.
 	copyText string
+	// exportBuf keeps every message shown in a channel this session, never
+	// trimmed, for Export Chat.
+	exportBuf map[discord.ChannelID]map[discord.MessageID]discord.Message
 	// demoNotes are the notes written in the demo.
 	demoNotes map[discord.UserID]string
 	// sel is the text selected in the messages.
@@ -1359,6 +1362,7 @@ func (c *chatView) selectChannel(ch discord.Channel) {
 			}
 			c.noOlder = len(msgs) < 50
 			c.messages = c.deleted.merge(id, sortedMessages(msgs), historyStart(msgs, !c.noOlder), 0)
+			c.keepForExport()
 			c.seen(id)
 			c.requestAuthors(c.messages)
 		})
@@ -1402,6 +1406,7 @@ func (c *chatView) loadOlder() {
 			}
 			older := c.deleted.merge(id, sortedMessages(msgs), historyStart(msgs, !c.noOlder), before)
 			c.messages = append(older, c.messages...)
+			c.keepForExport()
 			// Keep showing the same messages instead of jumping to the top.
 			c.messageList.Position.First += len(older)
 			c.requestAuthors(older)
@@ -1490,6 +1495,7 @@ func (c *chatView) apply(ev gateway.Event) {
 			}
 			if !c.detached && !slices.ContainsFunc(c.messages, func(m discord.Message) bool { return m.ID == ev.ID }) {
 				c.messages = append(c.messages, ev.Message)
+				c.keepForExport()
 				c.trimOpenMessages()
 			}
 			delete(c.typers, ev.Author.ID)
